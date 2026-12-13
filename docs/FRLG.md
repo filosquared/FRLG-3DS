@@ -2,9 +2,10 @@
 
 The FireRed/LeafGreen port builds the [pret/pokefirered](https://github.com/pret/pokefirered)
 decompilation (pinned in `upstream.lock`) with this repository's 3DS layer.
-It is at the first-boot stage: the game links into a `.3dsx` and its script,
-song and data bundles pass their checks. It has not been run on hardware or
-in an emulator yet.
+It is at the first-boot stage: in Azahar it plays the intro and reaches the
+title screen. It has not been tried on hardware, and nothing past the title
+screen has been tested. Wireless (and so Union Room, trades and battles over
+link) is off: the wireless adapter is not emulated yet.
 
 ## Build
 
@@ -34,6 +35,6 @@ and the result is `build/upstream-firered/3ds_port/firered3ds.3dsx`
 
 ## Next steps
 
-1. Boot test in Azahar and on hardware; fix whatever the first frames show.
+1. Play past the title screen (new game, save, load) in Azahar and on hardware.
 2. Bottom-screen UI and widescreen field view.
 3. Bring Emerald features over one at a time.

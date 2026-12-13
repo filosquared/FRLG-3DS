@@ -31,7 +31,8 @@
 /* ── Voxel world ─────────────────────────────────────────────────────────── */
 static CtrVoxelStats sVoxelStats;
 
-bool CtrVoxel_Init(void) { return false; }
+/* Nothing to set up: video init must go on, and IsAvailable keeps it off. */
+bool CtrVoxel_Init(void) { return true; }
 void CtrVoxel_Shutdown(void) {}
 bool CtrVoxel_Update(void) { return false; }
 void CtrVoxel_Draw(C3D_RenderTarget *target, int eye) { (void)target; (void)eye; }

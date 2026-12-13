@@ -665,8 +665,84 @@ index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f
                  }
              }
              else
+diff --git a/src/librfu_intr.c b/src/librfu_intr.c
+index e97072a8575baff21567fb8fbcc5a867b9abb1f5..56bc33285bf2e9ef2eda33acbf707283aae5b60a 100644
+--- a/src/librfu_intr.c
++++ b/src/librfu_intr.c
+@@ -401,17 +401,23 @@ static void Callback_Dummy_M(int reqCommandId, int error, void (*callbackM)())
+ static void Callback_Dummy_M(int reqCommandId, int error, void (*callbackM)(...))
+ #endif
+ {
++#ifndef PORTABLE
+     asm("bx r2");
++#endif
+ }
+ 
+ NAKED
+ static void Callback_Dummy_S(u16 reqCommandId, void (*callbackS)(u16))
+ {
++#ifndef PORTABLE
+     asm("bx r1");
++#endif
+ }
+ 
+ NAKED
+ static void Callback_Dummy_ID(void (*callbackId)(void))
+ {
++#ifndef PORTABLE
+     asm("bx r0");
++#endif
+ }
+diff --git a/src/librfu_rfu.c b/src/librfu_rfu.c
+index 76e2158e68428584abc2d75165fb9b495cacb25b..f7ed514bb5fa0299490ec232873d2adf1627f6d7 100644
+--- a/src/librfu_rfu.c
++++ b/src/librfu_rfu.c
+@@ -124,6 +124,7 @@ static const char str_checkMbootLL[] = "RFU-MBOOT";
+         *_dst++ = *_src++;                          \
+ } while (0)
+ 
++#ifndef PORTABLE
+ u16 rfu_initializeAPI(u32 *APIBuffer, u16 buffByteSize, IntrFunc *sioIntrTable_p, bool8 copyInterruptToRam)
+ {
+     u16 i;
+@@ -191,6 +192,7 @@ u16 rfu_initializeAPI(u32 *APIBuffer, u16 buffByteSize, IntrFunc *sioIntrTable_p
+     gRfuFixed->fastCopyPtr = (void *)gRfuFixed->fastCopyBuffer + 1;
+     return 0;
+ }
++#endif
+ 
+ static void rfu_STC_clearAPIVariables(void)
+ {
+@@ -328,6 +330,7 @@ u16 rfu_getRFUStatus(u8 *rfuState)
+  * }
+  * Returns 1 if the packet to inherit is malformed.
+  */
++#ifndef PORTABLE
+ u16 rfu_MBOOT_CHILD_inheritanceLinkStatus(void)
+ {
+     const char *s1 = str_checkMbootLL;
+@@ -352,6 +355,7 @@ u16 rfu_MBOOT_CHILD_inheritanceLinkStatus(void)
+     gRfuStatic->flags |= 0x80; // mboot
+     return 0;
+ }
++#endif
+ 
+ void rfu_REQ_stopMode(void)
+ {
+@@ -434,7 +438,11 @@ void rfu_REQ_configSystem(u16 availSlotFlag, u8 maxMFrame, u8 mcTimer)
+         u16 IMEBackup = REG_IME;
+ 
+         REG_IME = 0;
++#ifndef PORTABLE
+         gRfuStatic->linkEmergencyLimit = Div(600, mcTimer);
++#else
++        gRfuStatic->linkEmergencyLimit = 600 / mcTimer;
++#endif
+         REG_IME = IMEBackup;
+     }
+ }
 diff --git a/src/main.c b/src/main.c
-index 542b0f5d16dd93107523d11163bfcb70a42b707a..cbd311777eb03f054a11ae86debce529f69429a6 100644
+index 542b0f5d16dd93107523d11163bfcb70a42b707a..26e1f0e912f0049ea25c8e93f5195248c149613d 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -16,8 +16,17 @@
@@ -710,7 +786,17 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..cbd311777eb03f054a11ae86debce529
      // Modern compilers are liberal with the stack on entry to this function,
      // so RegisterRamReset may crash if it resets IWRAM.
      RegisterRamReset(RESET_ALL & ~RESET_IWRAM);
-@@ -179,9 +195,15 @@ void AgbMain()
+@@ -145,7 +161,9 @@ void AgbMain()
+     InitIntrHandlers();
+     m4aSoundInit();
+     EnableVCountIntrAtLine150();
++#ifndef PORTABLE // no wireless adapter: its reset waits on serial hardware
+     InitRFU();
++#endif
+     CheckForFlashMemory();
+     InitMainCallbacks();
+     InitMapMusic();
+@@ -179,13 +197,21 @@ void AgbMain()
      {
          ReadKeys();
  
@@ -724,9 +810,15 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..cbd311777eb03f054a11ae86debce529
           && (gMain.heldKeysRaw & B_START_SELECT) == B_START_SELECT)
 +#endif
          {
++#ifndef PORTABLE
              rfu_REQ_stopMode();
  #if REVISION < 0xA
-@@ -263,7 +285,13 @@ void StartTimer1(void)
+             rfu_waitREQComplete();
++#endif
+ #endif
+             DoSoftReset();
+         }
+@@ -263,7 +289,13 @@ void StartTimer1(void)
  
  void SeedRngAndSetTrainerId(void)
  {
@@ -740,7 +832,7 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..cbd311777eb03f054a11ae86debce529
      SeedRng(val);
      REG_TM1CNT_H = 0;
      gTrainerId = val;
-@@ -295,7 +323,11 @@ void InitKeys(void)
+@@ -295,7 +327,11 @@ void InitKeys(void)
  
  static void ReadKeys(void)
  {
@@ -752,7 +844,7 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..cbd311777eb03f054a11ae86debce529
      gMain.newKeysRaw = keyInput & ~gMain.heldKeysRaw;
      gMain.newKeys = gMain.newKeysRaw;
      gMain.newAndRepeatedKeys = gMain.newKeysRaw;
-@@ -344,9 +376,11 @@ void InitIntrHandlers(void)
+@@ -344,9 +380,11 @@ void InitIntrHandlers(void)
      for (i = 0; i < INTR_COUNT; i++)
          gIntrTable[i] = gIntrTableTemplate[i];
  
@@ -764,7 +856,7 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..cbd311777eb03f054a11ae86debce529
  
      SetVBlankCallback(NULL);
      SetHBlankCallback(NULL);
-@@ -398,6 +432,11 @@ static void VBlankIntr(void)
+@@ -398,6 +436,11 @@ static void VBlankIntr(void)
      CopyBufferedValuesToGpuRegs();
      ProcessDma3Requests();
  
@@ -776,7 +868,7 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..cbd311777eb03f054a11ae86debce529
      gPcmDmaCounter = gSoundInfo.pcmDmaCounter;
  
  #if !defined(NDEBUG) || REVISION >= 0xA
-@@ -461,10 +500,14 @@ static void IntrDummy(void)
+@@ -461,10 +504,14 @@ static void IntrDummy(void)
  
  static void WaitForVBlank(void)
  {
@@ -5671,10 +5763,10 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 \ No newline at end of file
 diff --git a/src/stub.c b/src/stub.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..1850b5ecf3c01c9b51c7d777c20d5aa330d8ad4e
+index 0000000000000000000000000000000000000000..087f780bee07a39d3f67ed1295f6294c34920e09
 --- /dev/null
 +++ b/src/stub.c
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,264 @@
 +#include "global.h"
 +#include "main.h"
 +#include "libgcnmultiboot.h"
@@ -5688,6 +5780,8 @@ index 0000000000000000000000000000000000000000..1850b5ecf3c01c9b51c7d777c20d5aa3
 +
 +STUB_FUNC_QUIET(void Task_InitUnionRoom())
 +STUB_FUNC(int MultiBoot(struct MultiBootParam *mp))
++// No wireless adapter: report that the API could not start.
++STUB_FUNC_QUIET_BLOCK(u16 rfu_initializeAPI(u32 *APIBuffer, u16 buffByteSize, IntrFunc *sioIntrTable_p, bool8 copyInterruptToRam), return 1;)
 +STUB_FUNC(void RegisterRamReset(u32 resetFlags))
 +STUB_FUNC(void IntrMain())
 +#ifdef PORT_BRIDGE
