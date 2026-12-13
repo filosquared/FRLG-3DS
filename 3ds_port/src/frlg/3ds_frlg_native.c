@@ -7,7 +7,7 @@
  *   - the Pokedex on the top screen (3ds_dex_top.c);
  *   - the battle's info boxes at the screen's resolution (3ds_battle_hud.c);
  *   - local wireless play (3ds_local.c);
- *   - the bottom screen's interface and the Game Corner's backdrops;
+ *   - the Game Corner's backdrops;
  *   - the Emerald screens the compositor knows by name (the title screen's
  *     Rayquaza, the Pokedex and PokeNav backdrops, the battle's slide-in).
  *
@@ -135,8 +135,7 @@ CtrDayNightBlend CtrDayNight_Moonlight(const CtrDayNightLight *light, float fade
     return none;
 }
 
-/* ── Bottom screen and the rest ──────────────────────────────────────────── */
-void CtrBottom_OnResume(void) {}
+/* ── The rest ──────────────────────────────────────────────────────────────── */
 void CtrCornerArt_Felt(uint16_t *pattern, uint16_t *trim, uint16_t table) { (void)pattern; (void)trim; (void)table; }
 void CtrCornerArt_Wall(uint16_t *pattern, uint16_t *trim) { (void)pattern; (void)trim; }
 void CtrCycle_Input(CtrInputSample *sample) { (void)sample; }

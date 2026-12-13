@@ -6,7 +6,8 @@
  * AgbMain runs forever and every iteration blocks in WaitForVBlank ->
  * VBlankIntrWait, which is where the backend presents the frame, pumps APT
  * and scans HID. Every screen keeps the GBA's 240x160 geometry (frlg.mk) and
- * is shown as one stage, magnified to the top screen.
+ * is shown as one stage, magnified to the top screen; the bottom screen is
+ * the touch panel of 3ds_frlg_bottom.c.
  */
 
 /* Before the game's headers, whose global.h defines abs and friends. */
@@ -33,6 +34,7 @@
 #include "3ds_video.h"
 #include "3ds_audio.h"
 #include "3ds_log.h"
+#include "3ds_bottom.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -125,6 +127,7 @@ void CtrGame_SoftReset(void)
     StartCgbChannels();
     CtrAudio_UnlockSound();
     ++sResets;
+    CtrBottom_SoftReset();
     CtrPlatform_SetBattleScene(false);
     WaitForResetKeysUp();
     longjmp(sAgbMainEntry, 1);
@@ -264,6 +267,7 @@ void CtrGame_Init(void)
         CtrAssets_Fatal("the song bundle is required before AgbMain");
     Port_SaveInit();
     StartCgbChannels();
+    CtrBottom_Init();
     CtrLog_Write(CTR_LOG_FS, "resources ready: game data %lu KiB, scripts %lu KiB, songs %lu KiB",
                  (unsigned long)(CtrGameData_Bytes() >> 10), (unsigned long)(CtrScripts_Bytes() >> 10),
                  (unsigned long)(CtrSongs_Bytes() >> 10));
@@ -293,6 +297,9 @@ void CtrGame_WaitFrame(void)
         CtrPlatform_Shutdown();
         exit(0);
     }
+    /* After input is scanned, before the game reads its keys: a tap becomes
+     * a request the field takes when it next reads input. */
+    CtrBottom_Frame();
     /* Every five seconds, the active tasks: when a scene hangs, these say
      * what it waits on (addr2line the addresses against the ELF). */
     if (sFrames % 300 == 0)

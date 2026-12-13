@@ -673,6 +673,41 @@ index a3a2374beafc956f2e75203d1d84ce56f52a80a1..f336066c7bf24f84f7ac7825e32acf46
  
          switch (gDma3Requests[gDma3RequestCursor].mode)
          {
+diff --git a/src/field_control_avatar.c b/src/field_control_avatar.c
+index b1b6465941133b927505be92d189a7c283e4722f..eee5866837d9776f44940c67b849cb49f26a0c51 100644
+--- a/src/field_control_avatar.c
++++ b/src/field_control_avatar.c
+@@ -26,6 +26,10 @@
+ #include "vs_seeker.h"
+ #include "wild_encounter.h"
+ #include "constants/songs.h"
++#ifdef PLATFORM_3DS
++unsigned char CtrBottom_TakeStartMenuRequest(void);
++bool8 CtrStartMenu_Open(u8 action);
++#endif
+ #include "constants/event_bg.h"
+ #include "constants/event_objects.h"
+ #include "constants/maps.h"
+@@ -281,6 +285,19 @@ int ProcessPlayerFieldInput(struct FieldInput *input)
+         }
+     }
+ 
++#ifdef PLATFORM_3DS
++    {
++        // A bottom-screen button: runs its START menu entry where the field
++        // would open the menu, so only when the player is free to.
++        u8 action = CtrBottom_TakeStartMenuRequest();
++
++        if (action != 0xFF && !(gPlayerAvatar.flags & PLAYER_AVATAR_FLAG_FORCED))
++        {
++            if (CtrStartMenu_Open(action))
++                return TRUE;
++        }
++    }
++#endif
+     if (input->pressedStartButton)
+     {
+         gFieldInputRecord.pressedStartButton = TRUE;
 diff --git a/src/intro.c b/src/intro.c
 index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f984daa19 100644
 --- a/src/intro.c
@@ -5888,6 +5923,141 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 +}
 +#endif
 \ No newline at end of file
+diff --git a/src/start_menu.c b/src/start_menu.c
+index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f3ad50e06 100644
+--- a/src/start_menu.c
++++ b/src/start_menu.c
+@@ -192,6 +192,12 @@ static void SetHasPokedexAndPokemon(void)
+     FlagSet(FLAG_SYS_POKEMON_GET);
+ }
+ 
++#ifdef PLATFORM_3DS
++// Opened from the bottom screen's buttons rather than the menu: going back
++// returns to the field instead of to the menu.
++static EWRAM_DATA bool8 sCtrDirect = FALSE;
++#endif
++
+ static void SetUpStartMenu(void)
+ {
+     sNumStartMenuItems = 0;
+@@ -368,11 +374,38 @@ static bool8 FieldCB2_DrawStartMenu(void)
+     return TRUE;
+ }
+ 
++#ifdef PLATFORM_3DS
++static void Task_CtrReturnToField(u8 taskId)
++{
++    if (FieldFadeTransitionBackgroundEffectIsFinished() == TRUE)
++    {
++        DestroyTask(taskId);
++        ClearPlayerHeldMovementAndUnfreezeObjectEvents();
++        UnlockPlayerFieldControls();
++    }
++}
++
++static bool8 FieldCB2_CtrReturnToField(void)
++{
++    FadeInFromBlack();
++    CreateTask(Task_CtrReturnToField, 80);
++    LockPlayerFieldControls();
++    return TRUE;
++}
++#endif
++
+ void SetUpReturnToStartMenu(void)
+ {
+     sDrawStartMenuState[0] = 0;
+     sDrawStartMenuState[1] = 0;
+     gFieldCallback2 = FieldCB2_DrawStartMenu;
++#ifdef PLATFORM_3DS
++    if (sCtrDirect)
++    {
++        sCtrDirect = FALSE;
++        gFieldCallback2 = FieldCB2_CtrReturnToField;
++    }
++#endif
+ }
+ 
+ void Task_StartMenuHandleInput(u8 taskId)
+@@ -393,6 +426,50 @@ void Task_StartMenuHandleInput(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// Whether the START menu would list the entry now (call only with it closed:
++// it rebuilds the menu's order).
++bool8 CtrStartMenu_Has(u8 action)
++{
++    u8 i;
++
++    SetUpStartMenu();
++    for (i = 0; i < sNumStartMenuItems; i++)
++    {
++        if (sStartMenuOrder[i] == action)
++            return action != STARTMENU_POKEDEX || GetNationalPokedexCount(0) != 0;
++    }
++    return FALSE;
++}
++
++// Runs a START menu entry as if chosen from the menu, without showing it.
++// Called where the field would open the menu (field_control_avatar.c).
++bool8 CtrStartMenu_Open(u8 action)
++{
++    u8 i, taskId;
++
++    if (action >= MAX_STARTMENU_ITEMS || !CtrStartMenu_Has(action))
++        return FALSE;
++    for (i = 0; sStartMenuOrder[i] != action; i++)
++        ;
++    sStartMenuCursorPos = i;
++    if (!IsUpdateLinkStateCBActive())
++    {
++        FreezeObjectEvents();
++        HandleEnforcedLookDirectionOnPlayerStopMoving();
++        StopPlayerAvatar();
++    }
++    LockPlayerFieldControls();
++    PlaySE(SE_SELECT);
++    sCtrDirect = TRUE;
++    sStartMenuCallback = sStartMenuActionTable[action].func.u8_void;
++    StartMenu_FadeScreenIfLeavingOverworld();
++    taskId = CreateTask(Task_StartMenuHandleInput, 80);
++    gTasks[taskId].data[0] = 1; // the callback is set: skip setting the menu's input one
++    return TRUE;
++}
++#endif
++
+ void ShowStartMenu(void)
+ {
+     if (!IsUpdateLinkStateCBActive())
+@@ -401,6 +478,9 @@ void ShowStartMenu(void)
+         HandleEnforcedLookDirectionOnPlayerStopMoving();
+         StopPlayerAvatar();
+     }
++#ifdef PLATFORM_3DS
++    sCtrDirect = FALSE;
++#endif
+     OpenStartMenuWithFollowupFunc(Task_StartMenuHandleInput);
+     LockPlayerFieldControls();
+ }
+@@ -587,6 +667,17 @@ static bool8 StartCB_Save2(void)
+         RestoreHelpContext();
+         return TRUE;
+     case SAVECB_RETURN_CANCEL:
++#ifdef PLATFORM_3DS
++        if (sCtrDirect)
++        {
++            sCtrDirect = FALSE;
++            ClearDialogWindowAndFrameToTransparent(0, TRUE);
++            ClearPlayerHeldMovementAndUnfreezeObjectEvents();
++            UnlockPlayerFieldControls();
++            RestoreHelpContext();
++            return TRUE;
++        }
++#endif
+         ClearDialogWindowAndFrameToTransparent(0, FALSE);
+         DrawStartMenuInOneGo();
+         RestoreHelpContext();
 diff --git a/src/stub.c b/src/stub.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..087f780bee07a39d3f67ed1295f6294c34920e09
@@ -6158,3 +6328,46 @@ index 0000000000000000000000000000000000000000..087f780bee07a39d3f67ed1295f6294c
 +STUB_FUNC(void MultiBootStartMaster(struct MultiBootParam *mp, const u8 *srcp, int length, u8 palette_color, s8 palette_speed))
 +STUB_FUNC(int MultiBootCheckComplete(struct MultiBootParam *mp))
 +//STUB_FUNC(IntrFunc IntrSIO32(void))
+diff --git a/src/text.c b/src/text.c
+index f3eef07ce6dea8269980a5ecfdd6902c1c9c13d2..368c9af5a1927d9268ea53c385863fa76f3b0638 100644
+--- a/src/text.c
++++ b/src/text.c
+@@ -1385,6 +1385,21 @@ void DecompressGlyph_Small(u16 glyphId, bool32 isJapanese)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen draws the game's own Latin glyphs (3ds_frlg_bottom.c):
++// small, 0x10 halfwords a glyph (two tiles); normal, 0x20 (four tiles).
++const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths)
++{
++    if (small)
++    {
++        *widths = sFontSmallLatinGlyphWidths;
++        return sFontSmallLatinGlyphs;
++    }
++    *widths = sFontNormalLatinGlyphWidths;
++    return sFontNormalLatinGlyphs;
++}
++#endif
++
+ static s32 GetGlyphWidth_Small(u16 glyphId, bool32 isJapanese)
+ {
+     if (isJapanese == TRUE)
+diff --git a/src/trainer_card.c b/src/trainer_card.c
+index ab959d6c45b89fed49fa1db3fb970e0d40044c30..c23295f26bbc0e9dcb61ac30a805eb8437fee45a 100644
+--- a/src/trainer_card.c
++++ b/src/trainer_card.c
+@@ -475,6 +475,12 @@ static void CloseTrainerCard(u8 taskId)
+ {
+     SetMainCallback2(sTrainerCardDataPtr->callback2);
+     FreeAllWindowBuffers();
++#ifdef PORTABLE
++    // The VBlank callback reads the card's state; one more frame of it after
++    // the free reads through NULL, which the GBA forgives.
++    SetVBlankCallback(NULL);
++    SetHBlankCallback(NULL);
++#endif
+     FREE_AND_SET_NULL(sTrainerCardDataPtr);
+     DestroyTask(taskId);
+ }
