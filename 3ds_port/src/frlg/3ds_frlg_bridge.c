@@ -23,6 +23,13 @@ void CtrEmu_Reset(void)
     memset(PLTT, 0, PLTT_SIZE);
     memset(VRAM_, 0, VRAM_SIZE);
     memset(OAM, 0, OAM_SIZE);
+    /* The GBA powers up with the affine backgrounds at 1:1. Scenes that use
+     * BG2 as an affine layer without setting its matrix (Oak's speech, in
+     * mode 1) rely on it; at 0 the layer is one stretched pixel. */
+    REG_BG2PA = 0x100;
+    REG_BG2PD = 0x100;
+    REG_BG3PA = 0x100;
+    REG_BG3PD = 0x100;
     REG_IME = 1;
     REG_KEYINPUT = KEYS_MASK;
     INTR_CHECK = 0;

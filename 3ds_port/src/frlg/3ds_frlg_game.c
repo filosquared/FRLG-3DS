@@ -15,6 +15,8 @@
 
 #include "global.h"
 #include "main.h"
+#include "task.h"
+#include "palette.h"
 #include "overworld.h"
 #include "gpu_regs.h"
 #include "gba/flash_internal.h"
@@ -290,6 +292,19 @@ void CtrGame_WaitFrame(void)
     {
         CtrPlatform_Shutdown();
         exit(0);
+    }
+    /* Every five seconds, the active tasks: when a scene hangs, these say
+     * what it waits on (addr2line the addresses against the ELF). */
+    if (sFrames % 300 == 0)
+    {
+        char line[256];
+        int n = snprintf(line, sizeof(line), "frame=%lu fade=%u tasks:", (unsigned long)sFrames,
+                         (unsigned)gPaletteFade.active);
+        for (int i = 0; i < NUM_TASKS && n < (int)sizeof(line) - 24; ++i)
+            if (gTasks[i].isActive)
+                n += snprintf(line + n, sizeof(line) - n, " %08lx/%d", (unsigned long)(uintptr_t)gTasks[i].func,
+                              gTasks[i].data[0]);
+        CtrLog_Write(CTR_LOG_GAME, "%s", line);
     }
     /* A callback change is the clearest marker of progress in the log. */
     if (gMain.callback2 != lastCallback)
