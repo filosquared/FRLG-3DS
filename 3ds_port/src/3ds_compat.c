@@ -138,6 +138,8 @@ void Port_RecordMainLoopIteration(void)
     CtrAssets_Collect();
 }
 
+/* FireRed/LeafGreen link their fonts in place (src/frlg/3ds_frlg_bridge.c). */
+#ifndef CTR_FRLG
 /* ── Latin fonts ────────────────────────────────────────────────────────── */
 
 extern const u16 gFontSmallNarrowLatinGlyphs[];
@@ -354,6 +356,7 @@ void Port_PreloadLatinFonts(void)
     for (i = 0; i < ARRAY_COUNT(sLatinFonts); i++)
         LoadLatinFont(i);
 }
+#endif /* !CTR_FRLG */
 
 /* ── Save storage ───────────────────────────────────────────────────────────
  *
@@ -365,7 +368,13 @@ void Port_PreloadLatinFonts(void)
  * The directory is created by CtrFs_Init, which runs before the game starts.
  */
 
+#if defined(CTR_FRLG) && defined(LEAFGREEN)
+#define CTR_SAVE_PATH CTR_DATA_DIR "leafgreen.sav"
+#elif defined(CTR_FRLG)
+#define CTR_SAVE_PATH CTR_DATA_DIR "firered.sav"
+#else
 #define CTR_SAVE_PATH CTR_DATA_DIR "emerald3ds.sav"
+#endif
 /* Where earlier builds kept the save; moved once on first start. */
 #define CTR_OLD_SAVE_PATH "sdmc:/3ds/pokeemerald/pokeemerald.sav"
 /* Bytes accepted after the 128 KiB flash: mGBA's clock footer is 16. */
@@ -373,6 +382,7 @@ void Port_PreloadLatinFonts(void)
 
 static bool sSaveAvailable;
 
+#ifndef CTR_FRLG
 static void MigrateOldSave(void)
 {
     FILE *probe = fopen(CTR_SAVE_PATH, "rb");
@@ -385,6 +395,7 @@ static void MigrateOldSave(void)
     if (rename(CTR_OLD_SAVE_PATH, CTR_SAVE_PATH) == 0)
         CtrLog_Write(CTR_LOG_FS, "save moved from %s", CTR_OLD_SAVE_PATH);
 }
+#endif
 
 void Port_SaveInit(void)
 {
@@ -397,8 +408,11 @@ void Port_SaveInit(void)
     memset(FLASH_BASE, 0xFF, sizeof(FLASH_BASE));
     sSaveAvailable = false;
 
+#ifndef CTR_FRLG
+    /* The old save is an Emerald one: never moved into another game's. */
     if (!CtrScenario_SavePath())
         MigrateOldSave();
+#endif
     file = fopen(path, "rb");
     if (file == NULL)
     {
@@ -504,6 +518,7 @@ fail:
     return 1;
 }
 
+#ifndef CTR_FRLG
 /* ── Entry points the excluded GBA link/multiboot units would provide ───── */
 
 u32 JoyBusRead(void) { return 0; }
@@ -513,6 +528,7 @@ void CreateEReaderTask(void) { CTR_STUB("EREADER", "e-Reader link not supported"
 void CB2_InitMysteryGift(void) { CTR_STUB("MYSTERY_GIFT", "link menu not supported"); }
 void CB2_InitEReader(void) { CTR_STUB("EREADER", "e-Reader menu not supported"); }
 void CB2_InitMysteryEventMenu(void) { CTR_STUB("MYSTERY_EVENT", "link menu not supported"); }
+#endif
 
 /*
  * Save-image verification. The GBA original relocated its comparison loop into

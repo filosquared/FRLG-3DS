@@ -149,9 +149,15 @@ def main() -> int:
     if args.song_headers and start is not None and end is not None:
         relocated = set(sites)
         unrelocated = []
+        # A region that ends where this one starts can also end on a label of
+        # its own (FireRed's script blob ends on gMysteryEventScriptCmdTableEnd).
+        before_ends = start in {address for name, address in symbols.items()
+                                if name.startswith("__") and name.endswith("_end")}
         for name in sorted(global_names):
             address = symbols[name]
             if name.startswith("__") or not (start <= address < end):
+                continue
+            if before_ends and address == start:
                 continue
             header = address - start
             tracks = payload[header] if header < len(payload) else 0

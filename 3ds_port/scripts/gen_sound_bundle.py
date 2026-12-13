@@ -57,13 +57,15 @@ def main() -> None:
     parser.add_argument("--out-dir", default=None)
     parser.add_argument("--blob", action="store_true", help="emit the reserved region")
     parser.add_argument("--bundle", action="store_true", help="emit the RomFS payload")
+    parser.add_argument("--blob-dir", default=None, help="where the reserved region goes (build/)")
     args = parser.parse_args()
 
     port = Path(args.port_dir).resolve()
     build_dir = Path(args.build_dir).resolve() if args.build_dir else port / "build" / "root"
     out_dir = Path(args.out_dir).resolve() if args.out_dir else port / "romfs" / "sound"
     elf = Path(args.elf).resolve() if args.elf else port / "emerald3ds.elf"
-    tmp = port / "build" / "songs.tmp"
+    blob_dir = Path(args.blob_dir).resolve() if args.blob_dir else port / "build"
+    tmp = blob_dir / "songs.tmp"
     tmp.parent.mkdir(parents=True, exist_ok=True)
 
     if not (args.blob or args.bundle):
@@ -71,7 +73,7 @@ def main() -> None:
 
     sections, offsets, size = BUNDLE.load(song_objects(build_dir), tmp)
     if args.blob:
-        BUNDLE.write_blob_asm(offsets, size, port / "build" / "3ds_song_blob.s")
+        BUNDLE.write_blob_asm(offsets, size, blob_dir / "3ds_song_blob.s")
     if args.bundle:
         BUNDLE.write_bundle(sections, offsets, size, elf, out_dir)
 

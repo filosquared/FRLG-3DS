@@ -2,6 +2,12 @@
 repository = "https://github.com/pret/pokeemerald.git"
 commit = "76463dac15cad36aca5e2b3f6366abf9e53f814f"
 
+# The FireRed/LeafGreen port (tools/bootstrap.py --game firered|leafgreen):
+# pret/pokefirered at this commit, with patches/pokefirered/*.patch.
+[pokefirered]
+repository = "https://github.com/pret/pokefirered.git"
+commit = "ce6406d8c2eaf46d543c8a2606de0c3cb1951982"
+
 [rom]
 name = "Pokemon Emerald (USA, Europe)"
 sha1 = "f3ae088181bf583e55daf962a92bb46f4f1d07b7"

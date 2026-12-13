@@ -10,6 +10,8 @@
     python tools/bootstrap.py --make --japanese-rom emerald-ja.gba # Japanese (BPEJ) build
     python tools/bootstrap.py --make --port-lang pt_br   # Brazilian Portuguese over the English game
     python tools/bootstrap.py --make --german-rom smaragd.gba      # German (BPED) build
+    python tools/bootstrap.py --make --game firered    # FireRed (pokefirered) -> build/upstream-firered
+    python tools/bootstrap.py --make --game leafgreen  # LeafGreen, same tree, GAME_VERSION=LEAFGREEN
 
 1. Reads upstream.lock and fetches exactly that commit of pret/pokeemerald into
    build/upstream (a shallow fetch of one commit).
@@ -84,7 +86,10 @@ def fetch(tree: Path, repo: str, commit: str) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dir", type=Path, default=ROOT / "build" / "upstream")
+    ap.add_argument("--game", choices=["emerald", "firered", "leafgreen"], default="emerald",
+                    help="which decompilation: pokeemerald, or pokefirered for FireRed/LeafGreen")
+    ap.add_argument("--dir", type=Path, default=None,
+                    help="tree to build in (build/upstream, or build/upstream-firered for FRLG)")
     ap.add_argument("--clean", action="store_true", help="reset the tree to the pinned commit first")
     ap.add_argument("--spanish-rom", type=Path, help="stage the Spanish data from a clean BPES ROM")
     ap.add_argument("--french-rom", type=Path, help="stage the French data from a clean BPEF ROM")
@@ -102,8 +107,16 @@ def main() -> int:
         ap.error("--port-lang pt_br goes over the English game, not the Spanish, French, Italian, "
                  "German or Japanese one")
 
+    frlg = args.game in ("firered", "leafgreen")
+    if frlg and (args.spanish_rom or args.french_rom or args.italian_rom or args.german_rom
+                 or args.japanese_rom or args.port_lang != "en"):
+        ap.error("--game %s is English only for now" % args.game)
+    decomp = "pokefirered" if frlg else "pokeemerald"
+    if args.dir is None:
+        args.dir = ROOT / "build" / ("upstream-firered" if frlg else "upstream")
+
     lock = tomllib.loads((ROOT / "upstream.lock").read_text(encoding="utf-8"))
-    repo, commit = lock["pokeemerald"]["repository"], lock["pokeemerald"]["commit"]
+    repo, commit = lock[decomp]["repository"], lock[decomp]["commit"]
     tree = args.dir.resolve()
     previous_locale = (tree / ".emerald3ds-locale").exists()
     previous_name = (tree / ".emerald3ds-locale").read_text(encoding="utf-8").strip() if previous_locale else ""
@@ -119,7 +132,7 @@ def main() -> int:
     elif args.japanese_rom:
         locale = ("japanese", args.japanese_rom, "localize_japanese.py", "japanese.json.gz")
     portuguese = args.port_lang == "pt_br"
-    patches = sorted((ROOT / "patches" / "pokeemerald").glob("*.patch"))
+    patches = sorted((ROOT / "patches" / decomp).glob("*.patch"))
     marker = tree / ".emerald3ds-patches"
     digest = patch_digest(patches)
 
@@ -178,6 +191,21 @@ def main() -> int:
                             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "build", "dist"))
     shutil.copy2(ROOT / "upstream.lock", tree / "upstream.lock")
     print("bootstrap: tree ready at %s" % tree)
+
+    if frlg:
+        version = "FIRERED" if args.game == "firered" else "LEAFGREEN"
+        if args.make:
+            run(["make", "tools", "-j%d" % args.jobs], cwd=tree)
+            # The GBA build (modern) makes every converted graphic, song and
+            # generated header the 3DS build INCBINs. Its link cannot succeed:
+            # the portable sound code is 3DS-only, as in the Emerald tree. So
+            # -k makes every asset it can and the failure is not fatal; the
+            # 3DS build below stops on any asset still missing.
+            subprocess.run(["make", "-k", "modern", "GAME_VERSION=%s" % version,
+                            "-j%d" % args.jobs], cwd=tree, stdout=subprocess.DEVNULL)
+            run(["make", "-C", "3ds_port", "-f", "frlg.mk", "-j%d" % args.jobs,
+                 "PYTHON=%s" % args.python, "GAME_VERSION=%s" % version], cwd=tree)
+        return 0
 
     if args.make or locale:
         run(["make", "tools", "-j%d" % args.jobs], cwd=tree)

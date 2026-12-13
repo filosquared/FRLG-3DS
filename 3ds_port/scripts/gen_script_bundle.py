@@ -37,6 +37,18 @@ SCRIPT_OBJECTS = [
     "data/field_effect_scripts.o",
 ]
 
+# FireRed/LeafGreen (pokefirered, frlg.mk): no contests, and the Mystery
+# Event command table is a script section of its own.
+FRLG_SCRIPT_OBJECTS = [
+    "data/battle_ai_scripts.o",
+    "data/battle_anim_scripts.o",
+    "data/battle_scripts_1.o",
+    "data/battle_scripts_2.o",
+    "data/event_scripts.o",
+    "data/field_effect_scripts.o",
+    "data/mystery_event_script_cmd_table.o",
+]
+
 BUNDLE = Bundle(tag="gen_script_bundle", magic=b"C3SB", section="script_data",
                 blob_symbol="__ctr_script_blob",
                 payload_name="scripts.bin", reloc_name="scripts.rel")
@@ -50,23 +62,26 @@ def main() -> None:
     parser.add_argument("--out-dir", default=None)
     parser.add_argument("--blob", action="store_true", help="emit the reserved region")
     parser.add_argument("--bundle", action="store_true", help="emit the RomFS payload")
+    parser.add_argument("--game", choices=["emerald", "frlg"], default="emerald")
+    parser.add_argument("--blob-dir", default=None, help="where the reserved region goes (build/)")
     args = parser.parse_args()
 
     port = Path(args.port_dir).resolve()
     build_dir = Path(args.build_dir).resolve() if args.build_dir else port / "build" / "root"
     out_dir = Path(args.out_dir).resolve() if args.out_dir else port / "romfs" / "scripts"
     elf = Path(args.elf).resolve() if args.elf else port / "emerald3ds.elf"
-    tmp = port / "build" / "scripts.tmp"
+    blob_dir = Path(args.blob_dir).resolve() if args.blob_dir else port / "build"
+    tmp = blob_dir / "scripts.tmp"
     tmp.parent.mkdir(parents=True, exist_ok=True)
 
     if not (args.blob or args.bundle):
         parser.error("choose --blob and/or --bundle")
 
-    objects = [build_dir / rel for rel in SCRIPT_OBJECTS]
+    objects = [build_dir / rel for rel in (FRLG_SCRIPT_OBJECTS if args.game == "frlg" else SCRIPT_OBJECTS)]
     sections, offsets, size = BUNDLE.load(objects, tmp)
     if args.blob:
-        BUNDLE.write_blob_asm(offsets, size, port / "build" / "3ds_script_blob.s")
-        BUNDLE.write_keep_asm(sections, offsets, port / "build" / "3ds_script_keep.s",
+        BUNDLE.write_blob_asm(offsets, size, blob_dir / "3ds_script_blob.s")
+        BUNDLE.write_keep_asm(sections, offsets, blob_dir / "3ds_script_keep.s",
                               "__ctr_script_keep")
     if args.bundle:
         BUNDLE.write_bundle(sections, offsets, size, elf, out_dir)
