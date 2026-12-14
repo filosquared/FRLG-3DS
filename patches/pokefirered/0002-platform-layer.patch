@@ -7250,6 +7250,23 @@ index ab959d6c45b89fed49fa1db3fb970e0d40044c30..c23295f26bbc0e9dcb61ac30a805eb84
      FREE_AND_SET_NULL(sTrainerCardDataPtr);
      DestroyTask(taskId);
  }
+diff --git a/src/union_room.c b/src/union_room.c
+index 91bd92c99a908b0fae562a92b0bec2d8eb7f9a78..3c8314c25d946df9a9ae39dd0c783caaa4fafc0c 100644
+--- a/src/union_room.c
++++ b/src/union_room.c
+@@ -3517,8 +3517,11 @@ void InitUnionRoom(void)
+     struct WirelessLink_URoom * data;
+ 
+     sUnionRoomPlayerName[0] = EOS;
+-#if REVISION >= 0xA
++#if REVISION >= 0xA || defined(PORTABLE)
+     // The rest of this function is stubbed out, as if QL_IS_PLAYBACK_STATE is always true.
++    // PORTABLE: every Pokémon Center's 1F calls this (CableClub_OnResume) to
++    // look for wireless players; with no adapter, the link manager read the
++    // adapter's NULL status and crashed. Revision 1 stubs it out as well.
+ #else
+     if (QL_IS_PLAYBACK_STATE)
+         return;
 diff --git a/src/wireless_communication_status_screen.c b/src/wireless_communication_status_screen.c
 index 28b0993bc583dcca51e8ca85c5b2972cd518b8e4..1f7d75e89612f5c44dbf0e61a589110355c77003 100644
 --- a/src/wireless_communication_status_screen.c

@@ -213,7 +213,11 @@ no harm, on the 3DS they fault.
   exist: a place name drawn as it opens, icons hidden before their task makes
   them. Those are skipped (`region_map.c`).
 - **No wireless adapter**: `InitRFU` is skipped and
-  `IsWirelessAdapterConnected` returns FALSE (`main.c`, `link.c`).
+  `IsWirelessAdapterConnected` returns FALSE (`main.c`, `link.c`). Every
+  Pokémon Center's 1F looks for wireless players when it loads
+  (`CableClub_OnResume` → `InitUnionRoom`), which read the adapter's NULL
+  status and crashed; the port stubs it out as revision 1 does
+  (`union_room.c`).
 - **A map with no object events** has a NULL list; the scripts aren't copied
   from it on CONTINUE (`overworld.c`).
 - **pokeemerald's `UBFIX` fixes**, where pokefirered has the same code
