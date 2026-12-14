@@ -128,7 +128,6 @@ enum
 #define C_BATTLE_BALL  C565(0x68, 0x78, 0x8C)
 #define C_RING_GLOW    C565(0x90, 0xD8, 0xF8)
 #define C_BLACK        C565(0x00, 0x00, 0x00)
-#define C_MSG_RIM      C565(0xD8, 0xE4, 0xF0)
 #define C_CARD_RIM     C565(0x1C, 0x24, 0x30)
 #define C_SAVE         C565(0x28, 0xA0, 0x98)
 #define C_KEY          C565(0x58, 0x68, 0x80)
@@ -170,16 +169,6 @@ static void FillRect(int x, int y, int w, int h, u16 c)
         for (int n = y1 - y; n > 0; --n)
             *p++ = c;
     }
-}
-
-/* A box with its corners cut, an edge and a fill. */
-static void Panel(int x, int y, int w, int h, u16 edge, u16 fill)
-{
-    FillRect(x + 2, y, w - 4, h, edge);
-    FillRect(x + 1, y + 1, w - 2, h - 2, edge);
-    FillRect(x, y + 2, w, h - 4, edge);
-    FillRect(x + 2, y + 1, w - 4, h - 2, fill);
-    FillRect(x + 1, y + 2, w - 2, h - 4, fill);
 }
 
 static u16 Rgb565(u16 bgr)
@@ -1228,7 +1217,7 @@ static const Rect sActionRects[4] = {
 #define BATTLE_MSG_X 8
 #define BATTLE_MSG_Y 8
 #define BATTLE_MSG_W (W - 16)
-#define BATTLE_MSG_H 70
+#define BATTLE_MSG_H 72
 /* The moves, in the game's 2x2 order, and CANCEL under them. */
 #define MOVE_W 148
 #define MOVE_H 80
@@ -1712,8 +1701,8 @@ static void DrawIdle(void)
 #define MSG_SPACE 6
 #define MSG_MAX_WORDS 64
 #define MSG_MARGIN 10
-#define SKIP_W 120
-#define SKIP_H 30
+#define SKIP_W 140
+#define SKIP_H 36
 #define SKIP_X ((W - SKIP_W) / 2)
 #define SKIP_Y (H - MSG_MARGIN - SKIP_H)
 /* The page, in GBA pixels, and its size on the screen. */
@@ -1868,47 +1857,129 @@ static void DrawSkip(bool8 skipping, bool8 down)
                 skipping ? sSkippingLabel : sSkipLabel);
 }
 
-/* A box at (rx, ry, rw, rh) in the text box's colour, with the page in its
- * top pageH rows, at 1.5x. */
-static void DrawPage(const struct Window *win, int rx, int ry, int rw, int rh, int pageH, bool8 rounded)
+/* The text box after Black 2 and White 2's: white and rounded, a dark rim
+ * with a pale line inside it, dark text with a light shadow. The page is
+ * laid out again (the words of the game's window, as many to a line as fit)
+ * at twice the GBA's size, pixels whole, or at 1.5x, smoothed, if it
+ * doesn't fit at 2x. */
+#define C_PAGE_RIM   C565(0x28, 0x34, 0x48)
+#define C_PAGE_LINE  C565(0x98, 0xB4, 0xD4)
+#define C_PAGE_TOP   C565(0xFF, 0xFF, 0xFF)
+#define C_PAGE_FOOT  C565(0xE4, 0xEA, 0xF2)
+
+static void DrawPage(const struct Window *win, int rx, int ry, int rw, int rh)
 {
     u16 pal[16];
-    int r[16], g[16], b[16];
-    int n;
+    int r[16], g[16], b[16], count[16];
+    int n, fg = -1, shadow = -1, zoom2;
 
-    if (!sTapsReady)
-        BuildTaps();
     DecodeMessage(win->tileData, win->window.width);
-    sPageW = (rw - MSG_MARGIN * 2) * 2 / 3;
-    sPageH = (pageH - MSG_MARGIN * 2) * 2 / 3;
-    if (sPageW > PAGE_W) sPageW = PAGE_W;
-    if (sPageH > PAGE_H) sPageH = PAGE_H;
+    /* The text's two colours: the commonest ink, then the next. */
+    memset(count, 0, sizeof(count));
+    for (int i = 0; i < MSG_H * sMsgW; ++i)
+        ++count[sMsgPixels[(i / sMsgW) * MSG_STRIDE + i % sMsgW]];
+    for (int i = 1; i < 16; ++i)
+    {
+        if (i == sMsgBg)
+            continue;
+        if (fg < 0 || count[i] > count[fg])
+            shadow = fg, fg = i;
+        else if (shadow < 0 || count[i] > count[shadow])
+            shadow = i;
+    }
+    /* Of those two, the text is the one further from the box's colour; the
+     * shadow, below and right of it, is often the commoner. */
+    if (fg >= 0 && shadow >= 0)
+    {
+        const u16 *p = &gPlttBufferFaded[win->window.paletteNum * 16];
+#define LUMA(c) (((c) & 31) * 3 + (((c) >> 5) & 31) * 6 + (((c) >> 10) & 31))
+        int bg = LUMA(p[sMsgBg]), df = LUMA(p[fg]) - bg, ds = LUMA(p[shadow]) - bg;
+#undef LUMA
+
+        if ((ds < 0 ? -ds : ds) > (df < 0 ? -df : df))
+        {
+            int t = fg;
+
+            fg = shadow;
+            shadow = t;
+        }
+    }
     for (int i = 0; i < 16; ++i)
     {
-        /* 0 is the window's transparent colour: the box's own under it */
-        pal[i] = Rgb565(gPlttBufferFaded[win->window.paletteNum * 16 + (i ? i : sMsgBg)]);
+        pal[i] = Rgb565(gPlttBufferFaded[win->window.paletteNum * 16 + i]);
+        /* other inks (a coloured name, the arrow) as they are, unless too
+         * pale for a white box */
+        if (i == 0 || i == sMsgBg)
+            pal[i] = C_PAGE_TOP;
+        else if (i == fg)
+            pal[i] = C_TEXT;
+        else if (i == shadow)
+            pal[i] = C_TEXT_SHADOW;
+        else if ((pal[i] >> 11) > 26 && ((pal[i] >> 5) & 63) > 52 && (pal[i] & 31) > 26)
+            pal[i] = C_TEXT;
         r[i] = pal[i] >> 11;
         g[i] = (pal[i] >> 5) & 63;
         b[i] = pal[i] & 31;
     }
+    /* the box */
+    FlatBox(rx + 1, ry + 3, rw, rh, 10, C_BLACK, 7);
+    FlatBox(rx, ry, rw, rh, 10, C_PAGE_RIM, 16);
+    FlatBox(rx + 2, ry + 2, rw - 4, rh - 4, 8, C_PAGE_LINE, 16);
+    SoftBox(rx + 4, ry + 4, rw - 8, rh - 8, 6, C_PAGE_TOP, Mix(C_PAGE_TOP, C_PAGE_FOOT, 1, 2), Mix(C_PAGE_TOP, C_PAGE_FOOT, 1, 2),
+            C_PAGE_FOOT, 16);
     n = FindWords();
+    /* At 2x if it fits */
+    sPageW = (rw - 24) / 2;
+    sPageH = ((rh - 6) / 2) / MSG_LINE_H * MSG_LINE_H;
+    if (sPageW > PAGE_W) sPageW = PAGE_W;
+    if (sPageH > PAGE_H) sPageH = PAGE_H;
+    memset(sPage, sMsgBg, sizeof(sPage));
+    zoom2 = LayOut(n, TRUE, FALSE) || LayOut(n, FALSE, FALSE);
+    if (zoom2)
+    {
+        int rows = 0, mx = rx + 12, my;
+
+        if (!LayOut(n, TRUE, TRUE))
+        {
+            memset(sPage, sMsgBg, sizeof(sPage));
+            LayOut(n, FALSE, TRUE);
+        }
+        /* the rows used, to centre them in a short box */
+        for (int y = 0; y < sPageH; ++y)
+            for (int x = 0; x < sPageW; ++x)
+            {
+                u8 c = sPage[y * (PAGE_W + 1) + x];
+
+                if (c != 0 && c != sMsgBg)
+                {
+                    rows = y / MSG_LINE_H + 1;
+                    break;
+                }
+            }
+        my = rh <= 90 ? ry + (rh - rows * MSG_LINE_H * 2) / 2 : ry + 10;
+        for (int y = 0; y < sPageH; ++y)
+            for (int x = 0; x < sPageW; ++x)
+            {
+                u8 c = sPage[y * (PAGE_W + 1) + x];
+
+                if (c != 0 && c != sMsgBg)
+                    FillRect(mx + x * 2, my + y * 2, 2, 2, pal[c]);
+            }
+        return;
+    }
+    /* At 1.5x, smoothed */
+    if (!sTapsReady)
+        BuildTaps();
+    sPageW = (rw - MSG_MARGIN * 2) * 2 / 3;
+    sPageH = (rh - MSG_MARGIN * 2) * 2 / 3;
+    if (sPageW > PAGE_W) sPageW = PAGE_W;
+    if (sPageH > PAGE_H) sPageH = PAGE_H;
     memset(sPage, sMsgBg, sizeof(sPage));
     if (!LayOut(n, TRUE, TRUE))
     {
         memset(sPage, sMsgBg, sizeof(sPage));
         LayOut(n, FALSE, TRUE);
     }
-    if (rounded)
-    {
-        /* the battle's box: a shadow, a dark rim, a light rim, the box */
-        FlatBox(rx + 1, ry + 3, rw, rh, 8, C_BLACK, 7);
-        FlatBox(rx, ry, rw, rh, 8, Mix(pal[sMsgBg], C_BLACK, 3, 5), 16);
-        FlatBox(rx + 1, ry + 1, rw - 2, rh - 2, 7, C_MSG_RIM, 16);
-        SoftBox(rx + 4, ry + 4, rw - 8, rh - 8, 5, Mix(pal[sMsgBg], C_WHITE, 1, 8), pal[sMsgBg], pal[sMsgBg],
-                Mix(pal[sMsgBg], C_BLACK, 1, 5), 16);
-    }
-    else
-        Panel(rx, ry, rw, rh, C_CARD_EDGE, pal[sMsgBg]);
     for (int oy = 0; oy < sPageH * 3 / 2; ++oy)
     {
         const u8 *row0 = &sPage[sTapKY[oy] * (PAGE_W + 1)];
@@ -1950,7 +2021,8 @@ static void DrawMessage(const View *v)
 
     if (win == NULL)
         return;
-    DrawPage(win, 0, 0, W, H, SKIP_Y, FALSE);
+    DrawBattleBackdrop();
+    DrawPage(win, 6, 6, W - 12, SKIP_Y - 12);
     DrawSkip(v->skipping, v->skipDown);
 }
 
@@ -1966,7 +2038,7 @@ static void DrawBattleMessage(void)
     for (int x = 0; x < W; ++x)
         memcpy(&sCanvas[x * H + (H - y1)], &sBattleBack[x * H + (H - y1)], y1 * sizeof(u16));
     if (win != NULL)
-        DrawPage(win, BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H, BATTLE_MSG_H, TRUE);
+        DrawPage(win, BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H);
     else
     {
         FlatBox(BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H, 8, C_BATTLE_EDGE, 10);

@@ -10,7 +10,7 @@
   top one.
 - In battle the top screen shows only the battle: the text box, the
   FIGHT/BAG/POKéMON/RUN box and the move list are all on the touch screen.
-  The text takes the party's place there, at 1.5x, and a tap on it goes on
+  The text takes the party's place there, and a tap on it goes on
   as in the field; the selected action is ringed like the selected move.
   The top screen shows the battle down to where the box began, as wide as
   the screen, so nothing is cut off, between two info bands: the
@@ -23,6 +23,9 @@
   POKéMON along the bottom, in yellow, blue and green, on a dark backdrop.
   FIGHT turns them into four glossy move buttons in their type's colour,
   with the type and PP, and a CANCEL bar.
+- Text boxes on the touch screen are white and rounded, as in Black 2 and
+  White 2, with dark text at twice the GBA's size, crisp instead of
+  smoothed (1.5x only for a page too long for 2x).
 - The rest of the touch screen has the same look: the party cards, the
   menu buttons (each in its own colour), the header, the map, SKIP and the
   naming keyboard, on the same dark backdrop.

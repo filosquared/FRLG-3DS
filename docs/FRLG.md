@@ -100,13 +100,16 @@ script runs, are greyed out. START still opens the game's own menu.
 ### Dialogue
 
 While someone or something is talking in the field (a person, a sign, Oak),
-or Oak is speaking before a new game, the message takes the touch screen, with a SKIP button below it. The text is
-the size the top screen shows the game's text (1.5x). It comes from the
-game's own window 0 (the standard text box), which is a little wider than
-the screen at that size, so its pixels are cut into words (runs of ink less
-than six blank columns apart; a space is six) and laid out again on a
-GBA-sized page, keeping the game's line breaks where they fit. The page is
-drawn at 1.5x with each screen pixel averaging the GBA pixels it covers.
+or Oak is speaking before a new game, the message takes the touch screen, in a white rounded box after Black 2
+and White 2's, with a SKIP button below it. The text comes from the game's
+own window 0 (the standard text box), which is wider than the screen at
+these sizes, so its pixels are cut into words (runs of ink less than six
+blank columns apart; a space is six) and laid out again on a GBA-sized
+page, keeping the game's line breaks where they fit. The page is drawn at
+2x, pixels whole, or at 1.5x with each screen pixel averaging the GBA
+pixels it covers when it doesn't fit at 2x. The text's two colours (the
+two commonest inks, the text the one further from the box's colour) are
+drawn dark grey with a light shadow; other inks keep their colour.
 Letters appear as they print and the arrow ends the page. The box counts as
 open while BG0's tilemap holds the window's first tile, which
 `PutWindowTilemap` puts there and `ClearWindowTilemap` replaces with the
@@ -174,7 +177,7 @@ The top screen shows only the battle. The game keeps its text box layout
 with "What will … do?" printed in it at once (`gCtrBattleInstantText`), and
 that box is shown at the top of the touch screen, above the actions: BG0's box rows are masked from the top screen's copy of the tilemap
 as in the field (`CtrMessage_MaskTilemap`), and the box's page is laid out
-at 1.5x. The tutorials' own box (`B_WIN_OAK_OLD_MAN`) is shown instead
+as in the field, in the same white box, two lines at 2x. The tutorials' own box (`B_WIN_OAK_OLD_MAN`) is shown instead
 while it is up. A tap on the text finishes the page, then goes on, but not
 while a menu or YES/NO waits. The art under the box was never meant to be
 seen: the player's Pokémon, its trainer and its platform stop at the box's
