@@ -1,5 +1,10 @@
 # Changelog
 
+## FRLG 3DS — unreleased
+
+- Dialogue on the touch screen: while someone talks in the field, the message
+  box is shown on the bottom screen as well, in place of the buttons.
+
 ## FRLG 3DS 0.1.0 — 2026-12-14
 
 The first version of the FireRed/LeafGreen port: pret/pokefirered on the 3DS

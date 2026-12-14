@@ -94,6 +94,19 @@ returns to the field rather than to the menu. Buttons the menu wouldn't list
 right now (no Pokédex yet, SAVE in the Safari Zone), and all of them while a
 script runs, are greyed out. START still opens the game's own menu.
 
+### Dialogue
+
+While someone or something is talking in the field (a person, a sign, Oak),
+the buttons give way to a copy of the message box, at 1.5x like the top
+screen, so the text can be read on either screen. It is the game's own
+window 0 (the standard text box), copied pixel for pixel from its tile data
+with its palette: letters appear as they print, and the box scrolls and shows
+the arrow as the top one does. The box counts as open while BG0's tilemap
+holds the window's first tile, which `PutWindowTilemap` puts there and
+`ClearWindowTilemap` replaces with the clear tile. The "Previously on your
+quest" replay and battles are left out. While only the text changes, only
+the box is redrawn and copied to the screen.
+
 ### The region map
 
 A tap on the header (it shows a MAP badge) swaps the panel for the region

@@ -42,6 +42,8 @@
 #include "constants/moves.h"
 #include "constants/quest_log.h"
 #include "quest_log.h"
+#include "window.h"
+#include "bg.h"
 #include "3ds_bottom.h"
 #include "3ds_input.h"
 
@@ -359,6 +361,10 @@ typedef struct
     u8 moveCount, moveCursor;
     u16 moves[MAX_MON_MOVES];
     u8 pp[MAX_MON_MOVES], maxPP[MAX_MON_MOVES];
+    /* SCREEN_FIELD: the field's message box is up (its text and palette, as a
+     * hash, so that the panel is redrawn as the text prints) */
+    bool8 talking;
+    u32 messageHash;
 } View;
 
 static View sShown, sView;
@@ -408,6 +414,51 @@ static void ReadParty(View *v)
     }
 }
 
+/* ── The message box ───────────────────────────────────────────────────── */
+
+/*
+ * The field's message box (new_menu_helpers.c's standard text box, window 0)
+ * shown on this screen as well: its pixels, as the game prints them, so the
+ * text appears letter by letter, scrolls and shows its arrow as on the top
+ * screen. It counts as up while its tiles are in BG0's tilemap: the game puts
+ * them there when a message opens and clears them when it closes. Not during
+ * the "Previously on your quest" replay, whose boxes are the replay's own.
+ */
+#define MSG_TILES_W 26
+#define MSG_TILES_H 4
+#define MSG_W (MSG_TILES_W * 8)
+#define MSG_H (MSG_TILES_H * 8)
+
+static const struct Window *MessageWindow(void)
+{
+    const struct Window *win = &gWindows[0];
+    const u16 *tilemap;
+
+    if (gMain.callback1 != CB1_Overworld || gMain.inBattle || QL_IS_PLAYBACK_STATE || win->tileData == NULL
+     || win->window.bg != 0 || win->window.width != MSG_TILES_W || win->window.height != MSG_TILES_H)
+        return NULL;
+    tilemap = GetBgTilemapBuffer(0);
+    /* its first tile, as PutWindowTilemap puts it; a cleared box holds the
+     * clear tile instead */
+    if (tilemap == NULL
+     || (tilemap[win->window.tilemapTop * 32 + win->window.tilemapLeft] & 0x3FF) != win->window.baseBlock)
+        return NULL;
+    return win;
+}
+
+static u32 MessageHash(const struct Window *win)
+{
+    const u32 *tiles = (const u32 *)win->tileData;
+    const u16 *pal = &gPlttBufferFaded[win->window.paletteNum * 16];
+    u32 h = 2166136261u;
+
+    for (int i = 0; i < MSG_TILES_W * MSG_TILES_H * 8; ++i)
+        h = (h ^ tiles[i]) * 16777619u;
+    for (int i = 0; i < 16; ++i)
+        h = (h ^ pal[i]) * 16777619u;
+    return h;
+}
+
 static void ReadView(View *v)
 {
     memset(v, 0, sizeof(*v));
@@ -450,6 +501,15 @@ static void ReadView(View *v)
             }
         }
         return;
+    }
+    {
+        const struct Window *win = MessageWindow();
+
+        if (win != NULL)
+        {
+            v->talking = TRUE;
+            v->messageHash = MessageHash(win);
+        }
     }
     /* Only where the game could open its own map: the field, free. */
     if (sShowMap && FieldIsFree())
@@ -954,6 +1014,124 @@ static void DrawIdle(void)
         }
 }
 
+/*
+ * The message box at 1.5x, where the buttons are (they are greyed out while
+ * it is up). Each screen pixel averages the 2/3 of a GBA pixel square it
+ * covers, so every letter keeps the same weight rather than the uneven
+ * strokes of nearest sampling at 1.5x.
+ */
+#define MSG_ZOOM_W (MSG_W * 3 / 2)
+#define MSG_ZOOM_H (MSG_H * 3 / 2)
+#define MSG_PAD 4
+#define MSG_BOX_W (MSG_ZOOM_W + MSG_PAD * 2)
+#define MSG_BOX_H (MSG_ZOOM_H + MSG_PAD * 2)
+#define MSG_BOX_X ((W - MSG_BOX_W) / 2)
+#define MSG_BOX_Y (CARDS_BOTTOM + 5 + (H - CARDS_BOTTOM - 5 - MSG_BOX_H) / 2)
+
+/*
+ * At 1.5x, every two GBA pixels become three screen pixels: the first and
+ * last are whole GBA pixels and the middle one is half of each. sTapK is the
+ * first GBA pixel a screen pixel covers and sTapW how much of it (of 2).
+ */
+static u8 sTapKX[MSG_ZOOM_W], sTapWX[MSG_ZOOM_W];
+static u8 sTapKY[MSG_ZOOM_H], sTapWY[MSG_ZOOM_H];
+static bool8 sTapsReady;
+/* The window's pixels, one palette index a byte, with a spare column and row
+ * so that a tap past the edge reads the box's own colour. */
+static u8 sMsgPixels[(MSG_H + 1) * (MSG_W + 1)];
+
+static void BuildTaps(void)
+{
+    for (int o = 0; o < MSG_ZOOM_W; ++o)
+    {
+        int k = (2 * o) / 3, w = (3 * k + 3) - 2 * o;
+
+        sTapKX[o] = k;
+        sTapWX[o] = w > 2 ? 2 : w;
+    }
+    for (int o = 0; o < MSG_ZOOM_H; ++o)
+    {
+        int k = (2 * o) / 3, w = (3 * k + 3) - 2 * o;
+
+        sTapKY[o] = k;
+        sTapWY[o] = w > 2 ? 2 : w;
+    }
+    sTapsReady = TRUE;
+}
+
+static void DecodeMessage(const u8 *tiles)
+{
+    memset(sMsgPixels, 1, sizeof(sMsgPixels));
+    for (int y = 0; y < MSG_H; ++y)
+    {
+        u8 *row = &sMsgPixels[y * (MSG_W + 1)];
+
+        for (int tx = 0; tx < MSG_TILES_W; ++tx)
+        {
+            const u8 *t = tiles + ((y >> 3) * MSG_TILES_W + tx) * 32 + (y & 7) * 4;
+
+            for (int i = 0; i < 4; ++i)
+            {
+                *row++ = t[i] & 15;
+                *row++ = t[i] >> 4;
+            }
+        }
+    }
+}
+
+/* The message box, drawn into the canvas; it covers its own rectangle only. */
+static void DrawMessage(void)
+{
+    const struct Window *win = MessageWindow();
+    u16 pal[16];
+    int r[16], g[16], b[16];
+
+    if (win == NULL)
+        return;
+    if (!sTapsReady)
+        BuildTaps();
+    for (int i = 0; i < 16; ++i)
+    {
+        /* 0 is the window's transparent colour: the box's own white under it */
+        pal[i] = Rgb565(gPlttBufferFaded[win->window.paletteNum * 16 + (i ? i : 1)]);
+        r[i] = pal[i] >> 11;
+        g[i] = (pal[i] >> 5) & 63;
+        b[i] = pal[i] & 31;
+    }
+    DecodeMessage(win->tileData);
+    Panel(MSG_BOX_X, MSG_BOX_Y, MSG_BOX_W, MSG_BOX_H, C_CARD_EDGE, pal[1]);
+    for (int oy = 0; oy < MSG_ZOOM_H; ++oy)
+    {
+        const u8 *row0 = &sMsgPixels[sTapKY[oy] * (MSG_W + 1)];
+        const u8 *row1 = row0 + (MSG_W + 1);
+        int wy0 = sTapWY[oy], wy1 = 2 - wy0;
+
+        for (int ox = 0; ox < MSG_ZOOM_W; ++ox)
+        {
+            int kx = sTapKX[ox], wx0 = sTapWX[ox], wx1 = 2 - wx0;
+            u8 c00 = row0[kx], c01 = row0[kx + 1], c10 = row1[kx], c11 = row1[kx + 1];
+            u16 c;
+
+            if (wx1 == 0) c01 = c00, c11 = c10;
+            if (wy1 == 0) c10 = c00, c11 = c01;
+            if (c00 == c01 && c00 == c10 && c00 == c11)
+            {
+                c = pal[c00];
+            }
+            else
+            {
+                int w00 = wx0 * wy0, w01 = wx1 * wy0, w10 = wx0 * wy1, w11 = wx1 * wy1;
+                int sr = r[c00] * w00 + r[c01] * w01 + r[c10] * w10 + r[c11] * w11;
+                int sg = g[c00] * w00 + g[c01] * w01 + g[c10] * w10 + g[c11] * w11;
+                int sb = b[c00] * w00 + b[c01] * w01 + b[c10] * w10 + b[c11] * w11;
+
+                c = (u16)(((sr >> 2) << 11) | ((sg >> 2) << 5) | (sb >> 2));
+            }
+            Put(MSG_BOX_X + MSG_PAD + ox, MSG_BOX_Y + MSG_PAD + oy, c);
+        }
+    }
+}
+
 static void Draw(const View *v)
 {
     if (!sBackdropReady)
@@ -980,6 +1158,8 @@ static void Draw(const View *v)
         DrawCard(i, &v->party[i], v->iconFrame, v->cardsPressed && v->party[i].species != SPECIES_NONE);
     if (v->screen == SCREEN_ACTIONS)
         DrawActions(v);
+    else if (v->talking)
+        DrawMessage();
     else
         for (int a = 0; a < ACT_COUNT; ++a)
             DrawButton(a, v);
@@ -1109,6 +1289,21 @@ void CtrBottom_Frame(void)
     HandleTouch(&sView);
     if (!sDirty && memcmp(&sView, &sShown, sizeof(sView)) == 0)
         return;
+    /* Only the message has changed (a letter printed, the arrow moved): its
+     * box alone is redrawn and sent. */
+    if (!sDirty && sView.talking && sShown.talking && sView.screen == sShown.screen)
+    {
+        View same = sView;
+
+        same.messageHash = sShown.messageHash;
+        if (memcmp(&same, &sShown, sizeof(same)) == 0)
+        {
+            sShown = sView;
+            DrawMessage();
+            CtrBottom_BlitRect(sCanvas, MSG_BOX_X, MSG_BOX_Y, MSG_BOX_X + MSG_BOX_W, MSG_BOX_Y + MSG_BOX_H);
+            return;
+        }
+    }
     sShown = sView;
     sDirty = FALSE;
     Draw(&sView);
