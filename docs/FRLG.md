@@ -161,16 +161,18 @@ would put its cursor (`region_map.c`'s `CtrRegionMap_Locate` and
 
 ### In battle
 
-The panel keeps the party and shows the battle menu's choices, FIGHT, BAG,
-POKéMON and RUN, lit while the game waits for one. FIGHT turns them into four
-move buttons coloured by type, with their PP, and BACK. The game's cursor is
-ringed in both, so the buttons work as well as taps.
+The panel is laid out like Black 2 and White 2's battle screen, on a dark
+backdrop with no header: the battle text at the top, a big red FIGHT button
+under it, and BAG (yellow), RUN (blue, smaller) and POKéMON (green) along the
+bottom, lit while the game waits for a choice and grey otherwise. FIGHT turns
+them into four glossy move buttons in their type's colour, with a type tag
+and the PP, and a CANCEL bar. The game's cursor is ringed in both, so the
+D-pad works as well as taps.
 
 The top screen shows only the battle. The game keeps its text box layout
 (`gBattle_BG0_Y` stays 0 instead of scrolling to the action or move layout),
 with "What will … do?" printed in it at once (`gCtrBattleInstantText`), and
-that box is shown on the touch screen, where the party cards are, above the
-actions: BG0's box rows are masked from the top screen's copy of the tilemap
+that box is shown at the top of the touch screen, above the actions: BG0's box rows are masked from the top screen's copy of the tilemap
 as in the field (`CtrMessage_MaskTilemap`), and the box's page is laid out
 at 1.5x. The tutorials' own box (`B_WIN_OAK_OLD_MAN`) is shown instead
 while it is up. A tap on the text finishes the page, then goes on, but not
@@ -181,7 +183,7 @@ shows the battle down to that edge only (`CtrVideo_SetStageBottom`, 112
 rows), as wide as the screen and at its bottom, and the stage's first row,
 the sky, goes on above it.
 
-A tap moves the game's own cursor and presses A (or B, for BACK) inside the
+A tap moves the game's own cursor and presses A (or B, for CANCEL) inside the
 menu handlers of `battle_controller_player.c`, so the game does everything
 else as usual. `CtrBattle_Menu` finds the player's battler that is waiting in
 a menu. The first rival battle and the old man's catching demo run on their

@@ -14,6 +14,11 @@
   as in the field; the selected action is ringed like the selected move.
   The top screen shows the battle down to where the box began, as wide as
   the screen, so nothing is cut off and nothing is left empty.
+- The battle touch screen is laid out like Black 2 and White 2's: the text
+  box at the top, a big red FIGHT button under it, and BAG, RUN and
+  POKéMON along the bottom, in yellow, blue and green, on a dark backdrop.
+  FIGHT turns them into four glossy move buttons in their type's colour,
+  with the type and PP, and a CANCEL bar.
 - SKIP: a button under the text that runs through the whole conversation,
   stopping at any question.
 - Skippable text: A or B, or a tap on the touch screen, prints the rest of a

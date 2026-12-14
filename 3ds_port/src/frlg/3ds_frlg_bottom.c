@@ -114,6 +114,17 @@ enum
 #define C_TEXT_OFF    C565(0x50, 0x5C, 0x70)
 #define C_BALL_RED    C565(0xE8, 0x40, 0x30)
 #define C_BALL_GREEN  C565(0x48, 0xB0, 0x58)
+/* The battle's touch screen (Black 2 and White 2's): dark, its own buttons. */
+#define C_BATTLE_TOP   C565(0x38, 0x40, 0x48)
+#define C_BATTLE_BOTTOM C565(0x10, 0x14, 0x1C)
+#define C_BATTLE_LINE  C565(0x48, 0x50, 0x5C)
+#define C_BATTLE_EDGE  C565(0x08, 0x0C, 0x10)
+#define C_BATTLE_EMPTY C565(0x28, 0x30, 0x38)
+#define C_FIGHT        C565(0xE0, 0x40, 0x38)
+#define C_BAG          C565(0xE8, 0xA0, 0x20)
+#define C_POKEMON      C565(0x40, 0xA8, 0x48)
+#define C_RUN          C565(0x38, 0x70, 0xD8)
+#define C_CANCEL       C565(0x88, 0x90, 0x98)
 
 /* ── Canvas ────────────────────────────────────────────────────────────── */
 
@@ -293,6 +304,33 @@ static int DrawStr(const Font *font, const u8 *str, int x, int y, u16 fg, u16 sh
     for (u16 g; (g = NextGlyph(&str)) != 0xFFFF;)
         x += DrawGlyph(font, g, x, y, fg, shadow);
     return x;
+}
+
+/* A string at twice the size, centred on cx: the battle's big labels. */
+static void DrawStrBig(const Font *font, const u8 *str, int cx, int y, u16 fg, u16 shadow)
+{
+    int x = cx - StrWidth(font, str);
+
+    for (u16 g; (g = NextGlyph(&str)) != 0xFFFF;)
+    {
+        int width = font->widths[g], draw = width > 16 ? 16 : width;
+
+        for (int row = 0; row < font->height; ++row)
+            for (int half = 0; half < 2 && half * 8 < draw; ++half)
+            {
+                u16 bits = GlyphBits(font, g, row, half);
+
+                for (int k = 0; bits && k < 8 && half * 8 + k < draw; ++k)
+                {
+                    u8 byte = k < 4 ? bits >> 8 : bits & 0xFF;
+                    u8 v = (byte >> (6 - 2 * (k & 3))) & 3;
+
+                    if (v == 1 || v == 2)
+                        FillRect(x + (half * 8 + k) * 2, y + row * 2, 2, 2, v == 1 ? fg : shadow);
+                }
+            }
+        x += width * 2;
+    }
 }
 
 static void DrawStrRight(const Font *font, const u8 *str, int right, int y, u16 fg, u16 shadow)
@@ -986,20 +1024,33 @@ static bool8 HeaderAt(int x, int y)
     return y < HEADER_H;
 }
 
-/* Battle: FIGHT, BAG, POKéMON, RUN in the game's 2x2 order, under the party. */
-#define ACTION_W 154
-#define ACTION_H 40
-#define ACTION_X(i) (4 + ((i) & 1) * (ACTION_W + 4))
-#define ACTION_Y(i) (CARDS_BOTTOM + 5 + ((i) >> 1) * (ACTION_H + 4))
-/* The moves, in the game's 2x2 order, and BACK under them. */
-#define MOVE_W 154
-#define MOVE_H 66
-#define MOVE_X(i) (4 + ((i) & 1) * (MOVE_W + 4))
-#define MOVE_Y(i) (HEADER_H + 5 + ((i) >> 1) * (MOVE_H + 4))
-#define BACK_X 84
+/*
+ * Battle, laid out as Black 2 and White 2's touch screen: the text at the
+ * top, a big FIGHT in the middle, BAG, RUN and POKéMON along the bottom
+ * (RUN smaller, between them). In the game's order: FIGHT, BAG, POKéMON,
+ * RUN.
+ */
+typedef struct { s16 x, y, w, h; } Rect;
+static const Rect sActionRects[4] = {
+    { 36, 86, 248, 86 },  /* FIGHT */
+    { 6, 180, 102, 54 },  /* BAG */
+    { 212, 180, 102, 54 },/* POKéMON */
+    { 114, 188, 92, 46 }, /* RUN */
+};
+#define BATTLE_MSG_X 6
+#define BATTLE_MSG_Y 6
+#define BATTLE_MSG_W (W - 12)
+#define BATTLE_MSG_H 74
+#define BATTLE_RADIUS 10
+/* The moves, in the game's 2x2 order, and CANCEL under them. */
+#define MOVE_W 151
+#define MOVE_H 86
+#define MOVE_X(i) (6 + ((i) & 1) * (MOVE_W + 6))
+#define MOVE_Y(i) (6 + ((i) >> 1) * (MOVE_H + 6))
+#define BACK_X 6
 #define BACK_Y (MOVE_Y(2) + MOVE_H + 8)
-#define BACK_W 152
-#define BACK_H 50
+#define BACK_W (W - 12)
+#define BACK_H (H - 6 - BACK_Y)
 /* The map: the art's (16,16)-(224,160) at 1:1, CLOSE under it. */
 #define ART_X0 16
 #define ART_Y0 16
@@ -1015,7 +1066,7 @@ static bool8 HeaderAt(int x, int y)
 static u8 ActionAt(int x, int y)
 {
     for (int i = 0; i < 4; ++i)
-        if (Inside(x, y, ACTION_X(i), ACTION_Y(i), ACTION_W, ACTION_H))
+        if (Inside(x, y, sActionRects[i].x, sActionRects[i].y, sActionRects[i].w, sActionRects[i].h))
             return i;
     return NO_ACTION;
 }
@@ -1249,34 +1300,91 @@ static void ColourButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8
         FillRect(x + 2, y + h - 5, w - 4, 3, Mix(fill, 0, 1, 4));
 }
 
-/* The game's cursor: a white ring inside a button's edge. */
-static void CursorRing(int x, int y, int w, int h)
+/* A rounded box, filled: each row of its corners inset by the circle. */
+static void RoundFill(int x, int y, int w, int h, int r, u16 c)
 {
-    FillRect(x + 3, y + 2, w - 6, 1, C_WHITE);
-    FillRect(x + 3, y + h - 3, w - 6, 1, C_WHITE);
-    FillRect(x + 2, y + 3, 1, h - 6, C_WHITE);
-    FillRect(x + w - 3, y + 3, 1, h - 6, C_WHITE);
+    if (r * 2 > h) r = h / 2;
+    if (r * 2 > w) r = w / 2;
+    for (int i = 0; i < h; ++i)
+    {
+        int d = i < r ? r - i : i >= h - r ? i - (h - r) + 1 : 0;
+        int in = 0;
+
+        if (d > 0)
+        {
+            /* r - sqrt(r^2 - d^2), in whole pixels */
+            int k = r;
+            while (k > 0 && k * k > r * r - (d - 1) * (d - 1))
+                --k;
+            in = r - k;
+        }
+        FillRect(x + in, y + i, w - 2 * in, 1, c);
+    }
+}
+
+/* A rounded box with an edge of 2 pixels. */
+static void RoundPanel(int x, int y, int w, int h, int r, u16 edge, u16 fill)
+{
+    RoundFill(x, y, w, h, r, edge);
+    RoundFill(x + 2, y + 2, w - 4, h - 4, r > 2 ? r - 2 : 0, fill);
+}
+
+/* A battle button as Black 2 and White 2 draw them: rounded, a dark edge, a
+ * lighter top half, a darker band at the bottom unless pressed; grey when it
+ * can't be pressed. */
+static void GlossButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down)
+{
+    u16 base = !on ? C_BUTTON_OFF : down ? Mix(colour, 0, 1, 5) : colour;
+    u16 edge = Mix(on ? colour : C_BUTTON_OFF, 0, 1, 2);
+    int r = BATTLE_RADIUS;
+
+    if (down)
+        y += 2, h -= 2;
+    RoundFill(x, y, w, h, r, edge);
+    RoundFill(x + 2, y + 2, w - 4, h - 4, r - 2, Mix(base, 0, 1, 4));
+    RoundFill(x + 2, y + 2, w - 4, h - (down ? 4 : 7), r - 2, base);
+    RoundFill(x + 4, y + 4, w - 8, (h - 8) / 2, r - 4, Mix(base, C_WHITE, 1, 4));
+}
+
+/* The game's cursor on a rounded button: a white ring inside its edge. */
+static void GlossRing(int x, int y, int w, int h, u16 colour)
+{
+    RoundFill(x + 3, y + 3, w - 6, h - 9, BATTLE_RADIUS - 3, C_WHITE);
+    RoundFill(x + 5, y + 5, w - 10, h - 13, BATTLE_RADIUS - 5, colour);
+    RoundFill(x + 5, y + 5, w - 10, (h - 13) / 2, BATTLE_RADIUS - 5, Mix(colour, C_WHITE, 1, 4));
+}
+
+/* The battle's backdrop: dark, lighter at the top, faint lines across. */
+static void DrawBattleBackdrop(void)
+{
+    for (int y = 0; y < H; ++y)
+        FillRect(0, y, W, 1, (y & 3) == 0 ? Mix(Mix(C_BATTLE_TOP, C_BATTLE_BOTTOM, y, H), C_BATTLE_LINE, 1, 3)
+                                          : Mix(C_BATTLE_TOP, C_BATTLE_BOTTOM, y, H));
 }
 
 static void DrawActions(const View *v)
 {
-    static const u16 colours[4] = {C565(0xE0, 0x50, 0x48), C565(0xE8, 0xA8, 0x30),
-                                   C565(0x50, 0xB0, 0x58), C565(0x48, 0x78, 0xD0)};
+    static const u16 colours[4] = {C_FIGHT, C_BAG, C_POKEMON, C_RUN};
     u8 buf[12];
 
     for (int i = 0; i < 4; ++i)
     {
-        int x = ACTION_X(i), y = ACTION_Y(i);
+        const Rect *r = &sActionRects[i];
         bool8 down = v->battleWaiting && v->battlePressed == i;
+        bool8 ring = v->battleWaiting && i == v->actionCursor && !down;
         const u8 *label = i == 0 ? Ascii("FIGHT", buf, sizeof(buf)) : i == 1 ? Ascii("BAG", buf, sizeof(buf))
                         : i == 2 ? gText_MenuPokemon : Ascii("RUN", buf, sizeof(buf));
         u16 shadow = v->battleWaiting ? Mix(colours[i], 0, 1, 2) : Mix(C_BUTTON_OFF, C_TEXT_OFF, 1, 3);
+        u16 fg = v->battleWaiting ? C_WHITE : C_TEXT_OFF;
+        int y = r->y + (down ? 2 : 0);
 
-        ColourButton(x, y, ACTION_W, ACTION_H, colours[i], v->battleWaiting, down);
-        if (v->screen == SCREEN_ACTIONS && v->battleWaiting && i == v->actionCursor)
-            CursorRing(x, y, ACTION_W, ACTION_H);
-        DrawStrCentred(&sNormal, label, x + ACTION_W / 2, y + (ACTION_H - 14) / 2 - (down ? 0 : 1),
-                       v->battleWaiting ? C_WHITE : C_TEXT_OFF, shadow);
+        GlossButton(r->x, r->y, r->w, r->h, colours[i], v->battleWaiting, down);
+        if (ring)
+            GlossRing(r->x, r->y, r->w, r->h, colours[i]);
+        if (i == 0)
+            DrawStrBig(&sNormal, label, r->x + r->w / 2, y + (r->h - 3 - 28) / 2, fg, shadow);
+        else
+            DrawStrCentred(&sNormal, label, r->x + r->w / 2, y + (r->h - 3 - 14) / 2, fg, shadow);
     }
 }
 
@@ -1294,35 +1402,45 @@ static void DrawMoves(const View *v)
 
         if (move == MOVE_NONE)
         {
-            Panel(x, y, MOVE_W, MOVE_H, C_EMPTY_EDGE, C_CARD_EMPTY);
-            DrawStrCentred(&sNormal, Ascii("-", buf, sizeof(buf)), x + MOVE_W / 2, y + 25, C_EMPTY_EDGE, C_CARD_EMPTY);
+            RoundPanel(x, y, MOVE_W, MOVE_H, BATTLE_RADIUS, C_BATTLE_EDGE, C_BATTLE_EMPTY);
+            DrawStrCentred(&sNormal, Ascii("-", buf, sizeof(buf)), x + MOVE_W / 2, y + (MOVE_H - 14) / 2,
+                           C_BATTLE_LINE, C_BATTLE_EMPTY);
             continue;
         }
         type = gBattleMoves[move].type;
         colour = type < NUMBER_OF_MON_TYPES ? sTypeColours[type] : C_BUTTON_OFF;
         down = v->battlePressed == i;
-        ColourButton(x, y, MOVE_W, MOVE_H, colour, v->pp[i] != 0, down);
-        if (i == v->moveCursor)
-            CursorRing(x, y, MOVE_W, MOVE_H);
+        GlossButton(x, y, MOVE_W, MOVE_H, colour, v->pp[i] != 0, down);
+        if (i == v->moveCursor && !down)
+            GlossRing(x, y, MOVE_W, MOVE_H, v->pp[i] ? colour : C_BUTTON_OFF);
+        if (down)
+            y += 2;
         shadow = Mix(v->pp[i] ? colour : C_BUTTON_OFF, 0, 1, 2);
-        DrawStr(&sNormal, gMoveNames[move], x + 10, y + 10, C_WHITE, shadow);
+        /* The name, large, then the type in a dark tag and the PP. */
+        DrawStrCentred(&sNormal, gMoveNames[move], x + MOVE_W / 2, y + 20, C_WHITE, shadow);
         if (type < NUMBER_OF_MON_TYPES)
-            DrawStr(&sSmall, gTypeNames[type], x + 10, y + MOVE_H - 22, C_WHITE, shadow);
         {
-            int right = x + MOVE_W - 10;
+            int tw = StrWidth(&sSmall, gTypeNames[type]) + 12;
 
-            DrawNumber(&sSmall, v->maxPP[i], right, y + MOVE_H - 22, C_WHITE, shadow);
+            RoundFill(x + 10, y + MOVE_H - 30, tw, 18, 8, Mix(colour, 0, 1, 2));
+            DrawStr(&sSmall, gTypeNames[type], x + 16, y + MOVE_H - 28, C_WHITE, Mix(colour, 0, 2, 3));
+        }
+        {
+            int right = x + MOVE_W - 12, ty = y + MOVE_H - 28;
+
+            DrawNumber(&sSmall, v->maxPP[i], right, ty, C_WHITE, shadow);
             right -= NumberWidth(&sSmall, v->maxPP[i]);
-            DrawStrRight(&sSmall, Ascii("/", buf, sizeof(buf)), right, y + MOVE_H - 22, C_WHITE, shadow);
+            DrawStrRight(&sSmall, Ascii("/", buf, sizeof(buf)), right, ty, C_WHITE, shadow);
             right -= StrWidth(&sSmall, buf);
-            DrawNumber(&sSmall, v->pp[i], right, y + MOVE_H - 22, C_WHITE, shadow);
+            DrawNumber(&sSmall, v->pp[i], right, ty, C_WHITE, shadow);
             right -= NumberWidth(&sSmall, v->pp[i]) + 4;
-            DrawStrRight(&sSmall, Ascii("PP", buf, sizeof(buf)), right, y + MOVE_H - 22, C_WHITE, shadow);
+            DrawStrRight(&sSmall, Ascii("PP", buf, sizeof(buf)), right, ty, C_WHITE, shadow);
         }
     }
-    ColourButton(BACK_X, BACK_Y, BACK_W, BACK_H, C_BUTTON, TRUE, v->battlePressed == BATTLE_BACK);
-    DrawStrCentred(&sNormal, Ascii("BACK", buf, sizeof(buf)), BACK_X + BACK_W / 2,
-                   BACK_Y + (BACK_H - 14) / 2 - (v->battlePressed == BATTLE_BACK ? 0 : 1), C_TEXT, C_TEXT_SHADOW);
+    GlossButton(BACK_X, BACK_Y, BACK_W, BACK_H, C_CANCEL, TRUE, v->battlePressed == BATTLE_BACK);
+    DrawStrCentred(&sNormal, Ascii("CANCEL", buf, sizeof(buf)), BACK_X + BACK_W / 2,
+                   BACK_Y + (BACK_H - 3 - 14) / 2 + (v->battlePressed == BATTLE_BACK ? 2 : 0),
+                   C_WHITE, Mix(C_CANCEL, 0, 1, 2));
 }
 
 /* ── Region map ── */
@@ -1700,13 +1818,7 @@ static void DrawMessage(const View *v)
     DrawSkip(v->skipping, v->skipDown);
 }
 
-/* In a battle: the text box where the party is, over FIGHT, BAG, POKéMON
- * and RUN. */
-#define BATTLE_MSG_X 4
-#define BATTLE_MSG_Y CARD_Y(0)
-#define BATTLE_MSG_W (W - 8)
-#define BATTLE_MSG_H (CARDS_BOTTOM - CARD_Y(0))
-
+/* In a battle: the text box at the top, over the buttons. */
 static void DrawBattleMessage(void)
 {
     const struct Window *win = BattleMessageWindow();
@@ -1714,7 +1826,7 @@ static void DrawBattleMessage(void)
     if (win != NULL)
         DrawPage(win, BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H, BATTLE_MSG_H);
     else
-        Panel(BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H, C_CARD_EDGE, C_CARD_EMPTY);
+        RoundPanel(BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H, 6, C_BATTLE_EDGE, C_BATTLE_EMPTY);
 }
 
 static void Draw(const View *v)
@@ -1737,22 +1849,22 @@ static void Draw(const View *v)
         DrawIdle();
         return;
     }
-    DrawHeader(v);
-    switch (v->screen)
+    if (v->screen == SCREEN_ACTIONS || v->screen == SCREEN_MOVES)
     {
-    case SCREEN_MAP:
-        DrawMap(v);
+        DrawBattleBackdrop();
+        if (v->screen == SCREEN_MOVES)
+            DrawMoves(v);
+        else
+        {
+            DrawBattleMessage();
+            DrawActions(v);
+        }
         return;
-    case SCREEN_MOVES:
-        DrawMoves(v);
-        return;
-    default:
-        break;
     }
-    if (v->screen == SCREEN_ACTIONS)
+    DrawHeader(v);
+    if (v->screen == SCREEN_MAP)
     {
-        DrawBattleMessage();
-        DrawActions(v);
+        DrawMap(v);
         return;
     }
     for (int i = 0; i < PARTY_SIZE; ++i)
