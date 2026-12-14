@@ -80,6 +80,23 @@ It is drawn by the CPU with the game's own fonts (`text.c`'s
 `CtrFont_LatinGlyphs`) and icons, and redrawn only when what it shows
 changes; `3ds_bottom_screen.c` copies it to the screen.
 
+## HMs without the move
+
+With an HM in the Bag, its field move works without any Pokémon knowing it
+(`party_menu.c`'s `CtrFieldHm_User`), so HMs never take up a move slot:
+
+- Cut, Strength, Surf, Rock Smash and Waterfall: facing the tree, boulder or
+  water works as if a Pokémon knew the move (`scrcmd.c`'s `checkpartymove`,
+  and `field_player_avatar.c`'s Surf check for walking into water).
+- Fly and Flash, which are only used from the party menu: they are listed for
+  the Pokémon that could learn them, under the moves they know.
+
+The badges are still needed as in the original, and so is the HM itself:
+the badge alone would skip the S.S. Anne (Cut) or the Safari Zone (Surf).
+The Pokémon shown using the move is the first that could learn it, or else
+the first in the party. It is always on: the FireRed build has no options
+pages yet.
+
 ## Fixes in the decomp patch
 
 Places where FireRed relies on GBA behaviour that the port does not have
@@ -92,6 +109,9 @@ Places where FireRed relies on GBA behaviour that the port does not have
   address 0 (`main.c`).
 - The DMA3 queue is serviced while a loop waits on it, and has no VBlank
   budget (`bg.c`, `dma3_manager.c`): the in-frame map load waits on it.
+- The region map reads its cursor and its icons' sprites before they exist
+  (a place name drawn as it opens, icons hidden before their task makes them);
+  those are skipped (`region_map.c`).
 - The naming screen, the trainer card and the battle transitions stop their
   blank callbacks before freeing their state (`naming_screen.c`,
   `trainer_card.c`, `battle_transition.c`).

@@ -346,6 +346,22 @@ index 77155b09014aa854fcf87260e6ad2969e222da53..24e6787e8aef197f456c4a7c370dd0a2
 +#endif /* PORT_BRIDGE */
 +
  #endif // GUARD_GLOBAL_H
+diff --git a/include/party_menu.h b/include/party_menu.h
+index 97379910fab331543138558150d88fd9e9ea6a19..8370628fd41105954a70688c93a47cc6d5a6a833 100644
+--- a/include/party_menu.h
++++ b/include/party_menu.h
+@@ -55,6 +55,11 @@ void ItemUseCB_MedicineStep(u8 taskId, TaskFunc func);
+ void ItemUseCB_TryRestorePP(u8 taskId, TaskFunc func);
+ void ItemUseCB_PPUp(u8 taskId, TaskFunc func);
+ u16 ItemIdToBattleMoveId(u16 item);
++#ifdef PLATFORM_3DS
++// HMs without the move: the party Pokemon that uses an HM's field move the
++// player has the HM for, or PARTY_SIZE (party_menu.c).
++u8 CtrFieldHm_User(u16 move);
++#endif
+ bool8 IsMoveHm(u16 move);
+ bool8 MonKnowsMove(struct Pokemon *mon, u16 move);
+ void ItemUseCB_TMHM(u8 taskId, TaskFunc func);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..ee52ae424234e3635a98a22ae204297d9f4a389d
@@ -905,6 +921,22 @@ index b1b6465941133b927505be92d189a7c283e4722f..eee5866837d9776f44940c67b849cb49
      if (input->pressedStartButton)
      {
          gFieldInputRecord.pressedStartButton = TRUE;
+diff --git a/src/field_player_avatar.c b/src/field_player_avatar.c
+index ef086dda3a6bf2d175861d6a7be1831790208ecb..ec4205fce6e6ed5aebf32a6ffa5e548ef085701f 100644
+--- a/src/field_player_avatar.c
++++ b/src/field_player_avatar.c
+@@ -1194,6 +1194,11 @@ bool8 PartyHasMonWithSurf(void)
+             if (MonKnowsMove(&gPlayerParty[i], MOVE_SURF))
+                 return TRUE;
+         }
++#ifdef PLATFORM_3DS
++        // HMs without the move (party_menu.c).
++        if (CtrFieldHm_User(MOVE_SURF) != PARTY_SIZE)
++            return TRUE;
++#endif
+     }
+     return FALSE;
+ }
 diff --git a/src/intro.c b/src/intro.c
 index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f984daa19 100644
 --- a/src/intro.c
@@ -1637,6 +1669,90 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..23ac1babc04aba172f6a20f110eba177
      for (i = 0; i < OBJECT_EVENT_TEMPLATES_COUNT; i++)
      {
          savObjTemplates[i].script = src[i].script;
+diff --git a/src/party_menu.c b/src/party_menu.c
+index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ece82cfc30 100644
+--- a/src/party_menu.c
++++ b/src/party_menu.c
+@@ -2960,6 +2960,59 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * HMs without the move. With an HM in the Bag, its field move works without a
++ * Pokemon knowing it: the scripts' checkpartymove and the water's Surf check
++ * find a user (CtrFieldHm_User), and Fly and Flash, which are only used from
++ * this menu, are listed for the Pokemon that could learn them. The badges are
++ * checked as before.
++ */
++static u16 FieldHmItem(u16 move)
++{
++    u16 item;
++
++    for (item = ITEM_HM01; item <= ITEM_HM08; item++)
++        if (ItemIdToBattleMoveId(item) == move)
++            return item;
++    return ITEM_NONE;
++}
++
++// The first Pokemon (not an egg) that could learn the move, or else the
++// first Pokemon: it is the one shown using it.
++u8 CtrFieldHm_User(u16 move)
++{
++    u16 item = FieldHmItem(move);
++    u8 i, first = PARTY_SIZE;
++
++    if (item == ITEM_NONE || !CheckBagHasItem(item, 1))
++        return PARTY_SIZE;
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES) == SPECIES_NONE)
++            break;
++        if (GetMonData(&gPlayerParty[i], MON_DATA_IS_EGG))
++            continue;
++        if (first == PARTY_SIZE)
++            first = i;
++        if (CanMonLearnTMHM(&gPlayerParty[i], item - ITEM_TM01))
++            return i;
++    }
++    return first;
++}
++
++// Whether this Pokemon's menu lists the HM's move without knowing it.
++static bool8 ListsFieldHm(struct Pokemon *mon, u8 slotId, u16 move)
++{
++    u16 item = FieldHmItem(move);
++    u8 user = CtrFieldHm_User(move);
++
++    if (user == PARTY_SIZE || GetMonData(mon, MON_DATA_IS_EGG) || MonKnowsMove(mon, move))
++        return FALSE;
++    return user == slotId || CanMonLearnTMHM(mon, item - ITEM_TM01);
++}
++#endif
++
+ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
+ {
+     u8 i, j;
+@@ -2978,6 +3031,19 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
+             }
+         }
+     }
++#ifdef PLATFORM_3DS
++    {
++        static const u8 sListedHms[] = {FIELD_MOVE_FLY, FIELD_MOVE_FLASH};
++
++        // Room for them: the summary, four moves, switch, item and cancel fill
++        // the eight entries, so with four field moves known none are added.
++        for (j = 0; j < NELEMS(sListedHms); ++j)
++            if (sPartyMenuInternal->numActions < 1 + MAX_MON_MOVES
++             && ListsFieldHm(&mons[slotId], slotId, sFieldMoves[sListedHms[j]]))
++                AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions,
++                             sListedHms[j] + CURSOR_OPTION_FIELD_MOVES);
++    }
++#endif
+     if (GetMonData(&mons[1], MON_DATA_SPECIES) != SPECIES_NONE)
+         AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_SWITCH);
+     if (ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM)))
 diff --git a/src/platform/bios.c b/src/platform/bios.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..33a1f871ff76026f185eddea1a38c46e6fbf7c12
@@ -6121,10 +6237,98 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 +#endif
 \ No newline at end of file
 diff --git a/src/region_map.c b/src/region_map.c
-index d65f99fefa2c3a4bff11a69e674894bfd9a51374..8176f962309136b956c983abca7bccba8bfe36f3 100644
+index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e498b876c3d 100644
 --- a/src/region_map.c
 +++ b/src/region_map.c
-@@ -4034,3 +4034,57 @@ static void SetFlyWarpDestination(u16 mapsec)
+@@ -2922,6 +2922,12 @@ static u16 GetMapCursorY(void)
+ static u16 GetMapsecUnderCursor(void)
+ {
+     u8 mapsec;
++#ifdef PORTABLE
++    // Called before the cursor exists (InitRegionMapBgs): on a GBA the read
++    // through NULL is harmless, here it faults.
++    if (sMapCursor == NULL)
++        return MAPSEC_NONE;
++#endif
+     if (sMapCursor->y < 0
+      || sMapCursor->y >= MAP_HEIGHT
+      || sMapCursor->x < 0
+@@ -2937,6 +2943,12 @@ static u16 GetMapsecUnderCursor(void)
+ static u16 GetDungeonMapsecUnderCursor(void)
+ {
+     u8 mapsec;
++#ifdef PORTABLE
++    // Called before the cursor exists (InitRegionMapBgs): on a GBA the read
++    // through NULL is harmless, here it faults.
++    if (sMapCursor == NULL)
++        return MAPSEC_NONE;
++#endif
+     if (sMapCursor->y < 0
+      || sMapCursor->y >= MAP_HEIGHT
+      || sMapCursor->x < 0
+@@ -3605,41 +3617,57 @@ static void CreateDungeonIcons(void)
+     }
+ }
+ 
++#ifdef PORTABLE
++// The icons' sprites are made by InitMapIcons' task, a frame after the fly
++// map first sets them: on a GBA that write through NULL goes nowhere.
++#define SET_ICON_INVISIBLE(sprite, value) do { if ((sprite) != NULL) (sprite)->invisible = (value); } while (0)
++#else
++#define SET_ICON_INVISIBLE(sprite, value) ((sprite)->invisible = (value))
++#endif
++
+ static void SetFlyIconInvisibility(u8 whichMap, u8 iconNum, bool8 invisible)
+ {
+     u8 i;
++#ifdef PORTABLE
++    if (sMapIcons == NULL) // as GetMapsecUnderCursor
++        return;
++#endif
+     if (iconNum == NELEMS(sMapIcons->flyIcons))
+     {
+         // Set for all fly icons
+         for (i = 0; i < NELEMS(sMapIcons->flyIcons); i++)
+         {
+             if (sMapIcons->flyIcons[i].region == whichMap || whichMap == 0xFF)
+-                sMapIcons->flyIcons[i].sprite->invisible = invisible;
++                SET_ICON_INVISIBLE(sMapIcons->flyIcons[i].sprite, invisible);
+         }
+     }
+     else
+     {
+         if (sMapIcons->flyIcons[iconNum].region == whichMap)
+-            sMapIcons->flyIcons[iconNum].sprite->invisible = invisible;
++            SET_ICON_INVISIBLE(sMapIcons->flyIcons[iconNum].sprite, invisible);
+     }
+ }
+ 
+ static void SetDungeonIconInvisibility(u8 whichMap, u8 iconNum, bool8 invisible)
+ {
+     u8 i;
++#ifdef PORTABLE
++    if (sMapIcons == NULL) // as GetMapsecUnderCursor
++        return;
++#endif
+     if (iconNum == NELEMS(sMapIcons->dungeonIcons))
+     {
+         // Set for all dungeon icons
+         for (i = 0; i < NELEMS(sMapIcons->dungeonIcons); i++)
+         {
+             if (sMapIcons->dungeonIcons[i].region == whichMap || whichMap == 0xFF)
+-                sMapIcons->dungeonIcons[i].sprite->invisible = invisible;
++                SET_ICON_INVISIBLE(sMapIcons->dungeonIcons[i].sprite, invisible);
+         }
+     }
+     else
+     {
+         if (sMapIcons->dungeonIcons[iconNum].region != whichMap)
+-            sMapIcons->dungeonIcons[iconNum].sprite->invisible = invisible;
++            SET_ICON_INVISIBLE(sMapIcons->dungeonIcons[iconNum].sprite, invisible);
+     }
+ }
+ 
+@@ -4034,3 +4062,57 @@ static void SetFlyWarpDestination(u16 mapsec)
      }
      ReturnToFieldFromFlyMapSelect();
  }
@@ -6182,6 +6386,40 @@ index d65f99fefa2c3a4bff11a69e674894bfd9a51374..8176f962309136b956c983abca7bccba
 +    *iconPal = gSaveBlock2Ptr->playerGender == FEMALE ? sPlayerIcon_LeafPal : sPlayerIcon_RedPal;
 +}
 +#endif
+diff --git a/src/scrcmd.c b/src/scrcmd.c
+index 97b695ee2f6fca80a3b78f52f6a444f696fe5814..1e5bd10e52c32cc6e28ea2f6d85efe2ac924b1bc 100644
+--- a/src/scrcmd.c
++++ b/src/scrcmd.c
+@@ -23,6 +23,7 @@
+ #include "data.h"
+ #include "field_specials.h"
+ #include "constants/items.h"
++#include "constants/moves.h"
+ #include "script_pokemon_util.h"
+ #include "pokemon_storage_system.h"
+ #include "party_menu.h"
+@@ -1792,6 +1793,21 @@ bool8 ScrCmd_checkpartymove(struct ScriptContext * ctx)
+             break;
+         }
+     }
++#ifdef PLATFORM_3DS
++    // HMs without the move (party_menu.c): the field HMs' scripts.
++    if (gSpecialVar_Result == PARTY_SIZE
++     && (moveId == MOVE_CUT || moveId == MOVE_STRENGTH || moveId == MOVE_SURF
++      || moveId == MOVE_ROCK_SMASH || moveId == MOVE_WATERFALL))
++    {
++        u8 user = CtrFieldHm_User(moveId);
++
++        if (user != PARTY_SIZE)
++        {
++            gSpecialVar_Result = user;
++            gSpecialVar_0x8004 = GetMonData(&gPlayerParty[user], MON_DATA_SPECIES, NULL);
++        }
++    }
++#endif
+     return FALSE;
+ }
+ 
 diff --git a/src/start_menu.c b/src/start_menu.c
 index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f3ad50e06 100644
 --- a/src/start_menu.c
