@@ -163,8 +163,12 @@ would put its cursor (`region_map.c`'s `CtrRegionMap_Locate` and
 
 The panel keeps the party and shows the battle menu's choices, FIGHT, BAG,
 POKéMON and RUN, lit while the game waits for one. FIGHT turns them into four
-move buttons coloured by type, with their PP and the game's cursor ringed,
-and BACK.
+move buttons coloured by type, with their PP, and BACK. The game's cursor is
+ringed in both, so the buttons work as well as taps.
+
+The top screen no longer shows the menus: the game keeps its text box there
+(`gBattle_BG0_Y` stays 0 instead of scrolling to the action or move layout)
+with "What will … do?" printed in it at once (`gCtrBattleInstantText`).
 
 A tap moves the game's own cursor and presses A (or B, for BACK) inside the
 menu handlers of `battle_controller_player.c`, so the game does everything

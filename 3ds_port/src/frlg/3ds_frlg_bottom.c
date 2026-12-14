@@ -54,6 +54,7 @@
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
 u8 CtrBattle_Menu(void);
+u8 CtrBattle_ActionCursor(void);
 const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count);
 u8 CtrRegionMap_Locate(s16 *x, s16 *y);
 void CtrRegionMap_Art(u8 region, const u32 **tiles, const u32 **tilemap, const u16 **pal, u16 *colours,
@@ -365,6 +366,7 @@ typedef struct
     bool8 battleWaiting;  /* the player's menu takes input */
     u8 battlePressed;     /* 0-3, BATTLE_BACK, or NO_ACTION */
     u8 moveCount, moveCursor;
+    u8 actionCursor;      /* the game's cursor in FIGHT/BAG/POKéMON/RUN */
     u16 moves[MAX_MON_MOVES];
     u8 pp[MAX_MON_MOVES], maxPP[MAX_MON_MOVES];
     /* SCREEN_FIELD: the field's message box is up (its text and palette, as a
@@ -831,6 +833,8 @@ static void ReadView(View *v)
         v->screen = menu == 2 ? SCREEN_MOVES : SCREEN_ACTIONS;
         v->battleWaiting = menu != 0;
         v->battlePressed = NO_ACTION;
+        if (menu == 1)
+            v->actionCursor = CtrBattle_ActionCursor();
         if (menu == 2)
         {
             const struct ChooseMoveStruct *info = CtrBattle_Moves(&v->moveCursor, &v->moveCount);
@@ -1166,6 +1170,15 @@ static void ColourButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8
         FillRect(x + 2, y + h - 5, w - 4, 3, Mix(fill, 0, 1, 4));
 }
 
+/* The game's cursor: a white ring inside a button's edge. */
+static void CursorRing(int x, int y, int w, int h)
+{
+    FillRect(x + 3, y + 2, w - 6, 1, C_WHITE);
+    FillRect(x + 3, y + h - 3, w - 6, 1, C_WHITE);
+    FillRect(x + 2, y + 3, 1, h - 6, C_WHITE);
+    FillRect(x + w - 3, y + 3, 1, h - 6, C_WHITE);
+}
+
 static void DrawActions(const View *v)
 {
     static const u16 colours[4] = {C565(0xE0, 0x50, 0x48), C565(0xE8, 0xA8, 0x30),
@@ -1181,6 +1194,8 @@ static void DrawActions(const View *v)
         u16 shadow = v->battleWaiting ? Mix(colours[i], 0, 1, 2) : Mix(C_BUTTON_OFF, C_TEXT_OFF, 1, 3);
 
         ColourButton(x, y, ACTION_W, ACTION_H, colours[i], v->battleWaiting, down);
+        if (v->screen == SCREEN_ACTIONS && v->battleWaiting && i == v->actionCursor)
+            CursorRing(x, y, ACTION_W, ACTION_H);
         DrawStrCentred(&sNormal, label, x + ACTION_W / 2, y + (ACTION_H - 14) / 2 - (down ? 0 : 1),
                        v->battleWaiting ? C_WHITE : C_TEXT_OFF, shadow);
     }
@@ -1209,13 +1224,7 @@ static void DrawMoves(const View *v)
         down = v->battlePressed == i;
         ColourButton(x, y, MOVE_W, MOVE_H, colour, v->pp[i] != 0, down);
         if (i == v->moveCursor)
-        {
-            /* The game's cursor: a white ring inside the edge. */
-            FillRect(x + 3, y + 2, MOVE_W - 6, 1, C_WHITE);
-            FillRect(x + 3, y + MOVE_H - 3, MOVE_W - 6, 1, C_WHITE);
-            FillRect(x + 2, y + 3, 1, MOVE_H - 6, C_WHITE);
-            FillRect(x + MOVE_W - 3, y + 3, 1, MOVE_H - 6, C_WHITE);
-        }
+            CursorRing(x, y, MOVE_W, MOVE_H);
         shadow = Mix(v->pp[i] ? colour : C_BUTTON_OFF, 0, 1, 2);
         DrawStr(&sNormal, gMoveNames[move], x + 10, y + 10, C_WHITE, shadow);
         if (type < NUMBER_OF_MON_TYPES)

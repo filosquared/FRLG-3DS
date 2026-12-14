@@ -8,6 +8,9 @@
 - Dialogue on the touch screen: while someone talks in the field, or Oak
   speaks before a new game, the text is shown on the bottom screen, at the top screen's size, instead of on the
   top one.
+- In battle the top screen shows only the battle and its text box: the
+  FIGHT/BAG/POKéMON/RUN box and the move list are on the touch screen, where
+  the selected action is now ringed like the selected move.
 - SKIP: a button under the text that runs through the whole conversation,
   stopping at any question.
 - Skippable text: A or B, or a tap on the touch screen, prints the rest of a

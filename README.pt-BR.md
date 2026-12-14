@@ -38,7 +38,7 @@ controles) ele reutiliza para Kanto.
 - **Mapa da região** na tela de toque (toque no nome do lugar), com a sua
   posição.
 - **Botões de batalha**: FIGHT, BAG, POKéMON e RUN, e depois os golpes, com
-  cores por tipo e PP.
+  cores por tipo e PP. A tela de cima mostra só a batalha e o texto.
 - **HMs sem ensinar o golpe**: com o HM na mochila e a insígnia, Cut,
   Strength, Surf, Rock Smash e Waterfall funcionam no mapa, e Fly e Flash
   aparecem no menu da equipe.

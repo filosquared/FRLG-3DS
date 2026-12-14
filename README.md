@@ -44,7 +44,7 @@ saving, input) it reuses for Kanto.
 | **Typing on the touch screen** | Whenever the game asks for a name, the touch screen shows a keyboard: letters, a case key, digits and symbols, SPACE, DEL and OK. |
 | **Dialogue on the touch screen** | When someone talks, the text is shown on the bottom screen instead of the top one. Tap it, or press A or B, to print the whole page at once; tap a printed page to go on. SKIP runs through the whole conversation, stopping at any question. |
 | **Region map on the touch screen** | Tap the place name at the top to see the map of Kanto (or of the Sevii Islands you are on) with your position. |
-| **Battle buttons** | In battle the touch screen shows FIGHT, BAG, POKéMON and RUN, then your moves, coloured by type with their PP. |
+| **Battle buttons** | In battle the touch screen shows FIGHT, BAG, POKéMON and RUN, then your moves, coloured by type with their PP. The top screen keeps only the battle and its text. |
 | **HMs without teaching them** | With an HM in your Bag and its badge, you can use its field move without a Pokémon knowing it. Cut, Strength, Surf, Rock Smash and Waterfall work when you face the tree, boulder or water. Fly and Flash appear in the party menu for the Pokémon that could learn them. |
 | **Both games** | FireRed and LeafGreen are built from the same tree. |
 

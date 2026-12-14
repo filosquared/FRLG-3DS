@@ -1,6 +1,20 @@
 FireRed 3DS changes to pret/pokefirered ce6406d8c2eaf46d543c8a2606de0c3cb1951982: platform layer
 Generated from the port tree; apply with tools/bootstrap.py --game firered.
 
+diff --git a/include/battle_message.h b/include/battle_message.h
+index ef5cbcd8853b5c28a113452edd00d984374559fa..d8de9362871e85e796a788809de546056e7fbac7 100644
+--- a/include/battle_message.h
++++ b/include/battle_message.h
+@@ -215,6 +215,9 @@ void BattleHandleAddTextPrinter(const u8 *text, u8 arg1);
+ void SetPpNumbersPaletteInMoveSelection(void);
+ u8 GetCurrentPpToMaxPpState(u8 currentPp, u8 maxPp);
+ void BattlePutTextOnWindow(const u8 *text, u8 windowId_flags);
++#ifdef PLATFORM_3DS
++extern bool8 gCtrBattleInstantText;
++#endif
+ bool8 BattleStringShouldBeColored(u16);
+ 
+ extern struct BattleMsgData *gBattleMsgDataPtr;
 diff --git a/include/gba/defines.h b/include/gba/defines.h
 index 5521e942c00cc2c263b842ae7608dfb7ac881a76..be4d352fcd6d64560396a30ade771cb8c4b60166 100644
 --- a/include/gba/defines.h
@@ -753,10 +767,10 @@ index 71926e57906f3fca9a034e9ce0d0714ecfb13062..796d76f81738853ea5e5960fcfe31cbd
          PlaySE(SE_SELECT);
  
 diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
-index d8e1fe71e4e06303476313c15ab371fee1f82139..00f7c7f8450866aa2eef00ce9443a06dad57843c 100644
+index d8e1fe71e4e06303476313c15ab371fee1f82139..275a6ead2acc91ddad180ab718f511b69e25ba13 100644
 --- a/src/battle_controller_player.c
 +++ b/src/battle_controller_player.c
-@@ -216,13 +216,88 @@ static void CompleteOnBattlerSpritePosX_0(void)
+@@ -216,13 +216,93 @@ static void CompleteOnBattlerSpritePosX_0(void)
          PlayerBufferExecCompleted();
  }
  
@@ -818,6 +832,11 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..00f7c7f8450866aa2eef00ce9443a06d
 +}
 +
 +// The move menu's moves, its cursor and how many there are to choose from.
++u8 CtrBattle_ActionCursor(void)
++{
++    return gActionSelectionCursor[sCtrMenuBattler];
++}
++
 +const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count)
 +{
 +    *cursor = gMoveSelectionCursor[sCtrMenuBattler];
@@ -846,7 +865,7 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..00f7c7f8450866aa2eef00ce9443a06d
      {
          PlaySE(SE_SELECT);
  
-@@ -367,7 +442,11 @@ static void HandleInputChooseTarget(void)
+@@ -367,7 +447,11 @@ static void HandleInputChooseTarget(void)
              do
              {
                  if (--i < 0)
@@ -858,7 +877,7 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..00f7c7f8450866aa2eef00ce9443a06d
                  gMultiUsePlayerCursor = GetBattlerAtPosition(identities[i]);
              }
              while (gMultiUsePlayerCursor == gBattlersCount);
-@@ -439,8 +518,34 @@ void HandleInputChooseMove(void)
+@@ -439,8 +523,34 @@ void HandleInputChooseMove(void)
      bool32 canSelectTarget = FALSE;
      struct ChooseMoveStruct *moveInfo = (struct ChooseMoveStruct *)(&gBattleBufferA[gActiveBattler][4]);
  
@@ -894,7 +913,7 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..00f7c7f8450866aa2eef00ce9443a06d
      {
          u8 moveTarget;
  
-@@ -500,7 +605,11 @@ void HandleInputChooseMove(void)
+@@ -500,7 +610,11 @@ void HandleInputChooseMove(void)
              gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]].callback = SpriteCB_ShowAsMoveTarget;
          }
      }
@@ -906,6 +925,45 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..00f7c7f8450866aa2eef00ce9443a06d
      {
          PlaySE(SE_SELECT);
          BtlController_EmitTwoReturnValues(1, 10, 0xFFFF);
+@@ -2404,7 +2518,12 @@ static void HandleChooseActionAfterDma3(void)
+     if (!IsDma3ManagerBusyWithBgCopy())
+     {
+         gBattle_BG0_X = 0;
++#ifdef PLATFORM_3DS
++        // The menu is on the touch screen: the top keeps the text box.
++        gBattle_BG0_Y = 0;
++#else
+         gBattle_BG0_Y = 160;
++#endif
+         gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseAction;
+     }
+ }
+@@ -2421,6 +2540,13 @@ static void PlayerHandleChooseAction(void)
+     ActionSelectionCreateCursorAt(gActionSelectionCursor[gActiveBattler], 0);
+     BattleStringExpandPlaceholdersToDisplayedString(gText_WhatWillPkmnDo);
+     BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_ACTION_PROMPT);
++#ifdef PLATFORM_3DS
++    // The prompt in the top screen's text box, the menus being on the touch
++    // screen.
++    gCtrBattleInstantText = TRUE;
++    BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_MSG);
++    gCtrBattleInstantText = FALSE;
++#endif
+ }
+ 
+ static void PlayerHandleUnknownYesNoBox(void)
+@@ -2432,7 +2558,11 @@ static void HandleChooseMoveAfterDma3(void)
+     if (!IsDma3ManagerBusyWithBgCopy())
+     {
+         gBattle_BG0_X = 0;
++#ifdef PLATFORM_3DS
++        gBattle_BG0_Y = 0;
++#else
+         gBattle_BG0_Y = 320;
++#endif
+         gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseMove;
+     }
+ }
 diff --git a/src/battle_controllers.c b/src/battle_controllers.c
 index a2662c39a6f66adb48b38d7b5797f8be54a6cc6b..2ba8ec6dc6c4b161852191f5dd7287fb9faecb31 100644
 --- a/src/battle_controllers.c
@@ -921,6 +979,33 @@ index a2662c39a6f66adb48b38d7b5797f8be54a6cc6b..2ba8ec6dc6c4b161852191f5dd7287fb
      for (i = 0; i < (int)ARRAY_COUNT(gBattlePartyCurrentOrder); i++)
          sBattleBuffersTransferData[2 + i] = battlePartyOrder[i];
      PrepareBufferDataTransfer(bufferId, sBattleBuffersTransferData, 5);
+diff --git a/src/battle_message.c b/src/battle_message.c
+index a6392be9a91cd8171d920ff45c684b627b0c98b1..76c366ba0835fadbac9135a35d8535060cbb9e99 100644
+--- a/src/battle_message.c
++++ b/src/battle_message.c
+@@ -2712,6 +2712,11 @@ static const u8 sNpcTextColorToFont[] =
+ // windowId: Upper 2 bits are text flags
+ //   x40: Use NPC context-defined font
+ //   x80: Inhibit window clear
++#ifdef PLATFORM_3DS
++// The next text goes on its window at once (the battle menu's prompt).
++bool8 gCtrBattleInstantText;
++#endif
++
+ void BattlePutTextOnWindow(const u8 *text, u8 windowId) {
+     bool32 copyToVram;
+     struct TextPrinterTemplate printerTemplate;
+@@ -2789,6 +2794,10 @@ void BattlePutTextOnWindow(const u8 *text, u8 windowId) {
+         gTextFlags.canABSpeedUpPrint = FALSE;
+     }
+ 
++#ifdef PLATFORM_3DS
++    if (gCtrBattleInstantText)
++        speed = 0;
++#endif
+     AddTextPrinter(&printerTemplate, speed, NULL);
+     if (!(textFlags & 0x80))
+     {
 diff --git a/src/battle_transition.c b/src/battle_transition.c
 index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295285264fe 100644
 --- a/src/battle_transition.c
