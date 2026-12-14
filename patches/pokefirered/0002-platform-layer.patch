@@ -629,11 +629,49 @@ index b4f710f36449c46946294d0df3d61d493d5c0d1f..8e6c8098652d565abe70d60e017ef330
  const u16 mxMaxTime[] =
  {
        10, 65469, TIMER_ENABLE | TIMER_INTR_ENABLE | TIMER_256CLK,
+diff --git a/src/battle_controller_oak_old_man.c b/src/battle_controller_oak_old_man.c
+index 71926e57906f3fca9a034e9ce0d0714ecfb13062..796d76f81738853ea5e5960fcfe31cbdafedf74b 100644
+--- a/src/battle_controller_oak_old_man.c
++++ b/src/battle_controller_oak_old_man.c
+@@ -181,6 +181,21 @@ static void OakOldManBufferRunCommand(void)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++bool8 CtrBattle_ActionTap(void);
++
++// The bottom screen's battle buttons: which of this controller's menus func
++// is, 1 the actions, 2 the moves (the player's own move menu), 0 neither.
++u8 CtrOakBattle_Menu(void (*func)(void))
++{
++    if (func == HandleInputChooseAction)
++        return 1;
++    if (func == OakOldManHandleInputChooseMove)
++        return 2;
++    return 0;
++}
++#endif
++
+ static void HandleInputChooseAction(void)
+ {
+     // Like player, but specifically for Rival in Oak's Lab
+@@ -188,7 +203,11 @@ static void HandleInputChooseAction(void)
+ 
+     DoBounceEffect(gActiveBattler, BOUNCE_HEALTHBOX, 7, 1);
+     DoBounceEffect(gActiveBattler, BOUNCE_MON, 7, 1);
++#ifdef PLATFORM_3DS
++    if (CtrBattle_ActionTap() || JOY_NEW(A_BUTTON))
++#else
+     if (JOY_NEW(A_BUTTON))
++#endif
+     {
+         PlaySE(SE_SELECT);
+ 
 diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
-index d8e1fe71e4e06303476313c15ab371fee1f82139..7e7d978dd22d85347497bbab8d0aab278f7668f0 100644
+index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949d6ad291b 100644
 --- a/src/battle_controller_player.c
 +++ b/src/battle_controller_player.c
-@@ -216,13 +216,75 @@ static void CompleteOnBattlerSpritePosX_0(void)
+@@ -216,13 +216,88 @@ static void CompleteOnBattlerSpritePosX_0(void)
          PlayerBufferExecCompleted();
  }
  
@@ -648,6 +686,25 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7e7d978dd22d85347497bbab8d0aab27
 +// gActiveBattler is whichever controller ran last when the bottom screen
 +// looks, so find the player's battler that is waiting in a menu.
 +static u8 sCtrMenuBattler;
++
++u8 CtrOakBattle_Menu(void (*func)(void));
++
++// A tap on one of the action buttons: puts the game's cursor there and
++// returns TRUE to press A. Shared with the Oak tutorial's action menu.
++bool8 CtrBattle_ActionTap(void)
++{
++    u8 tap = CtrBottom_TakeBattleTap();
++
++    if (tap >= 4)
++        return FALSE;
++    if (tap != gActionSelectionCursor[gActiveBattler])
++    {
++        ActionSelectionDestroyCursorAt(gActionSelectionCursor[gActiveBattler]);
++        gActionSelectionCursor[gActiveBattler] = tap;
++        ActionSelectionCreateCursorAt(tap, 0);
++    }
++    return TRUE;
++}
 +
 +u8 CtrBattle_Menu(void)
 +{
@@ -664,6 +721,13 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7e7d978dd22d85347497bbab8d0aab27
 +            return 1;
 +        if (gBattlerControllerFuncs[b] == HandleInputChooseMove)
 +            return 2;
++        if (gBattleTypeFlags & (BATTLE_TYPE_OLD_MAN_TUTORIAL | BATTLE_TYPE_FIRST_BATTLE))
++        {
++            u8 menu = CtrOakBattle_Menu(gBattlerControllerFuncs[b]);
++
++            if (menu)
++                return menu;
++        }
 +    }
 +    return 0;
 +}
@@ -691,26 +755,13 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7e7d978dd22d85347497bbab8d0aab27
      DoBounceEffect(gActiveBattler, BOUNCE_MON, 7, 1);
 -    if (JOY_NEW(A_BUTTON))
 +#ifdef PLATFORM_3DS
-+    {
-+        u8 tap = CtrBottom_TakeBattleTap();
-+
-+        if (tap < 4)
-+        {
-+            if (tap != gActionSelectionCursor[gActiveBattler])
-+            {
-+                ActionSelectionDestroyCursorAt(gActionSelectionCursor[gActiveBattler]);
-+                gActionSelectionCursor[gActiveBattler] = tap;
-+                ActionSelectionCreateCursorAt(tap, 0);
-+            }
-+            tapA = TRUE;
-+        }
-+    }
++    tapA = CtrBattle_ActionTap();
 +#endif
 +    if (CTR_A_PRESSED)
      {
          PlaySE(SE_SELECT);
  
-@@ -439,8 +501,34 @@ void HandleInputChooseMove(void)
+@@ -439,8 +514,34 @@ void HandleInputChooseMove(void)
      bool32 canSelectTarget = FALSE;
      struct ChooseMoveStruct *moveInfo = (struct ChooseMoveStruct *)(&gBattleBufferA[gActiveBattler][4]);
  
@@ -746,7 +797,7 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7e7d978dd22d85347497bbab8d0aab27
      {
          u8 moveTarget;
  
-@@ -500,7 +588,11 @@ void HandleInputChooseMove(void)
+@@ -500,7 +601,11 @@ void HandleInputChooseMove(void)
              gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]].callback = SpriteCB_ShowAsMoveTarget;
          }
      }

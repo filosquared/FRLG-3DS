@@ -64,7 +64,9 @@ FIGHT's menu becomes four move buttons coloured by type, with their PP and
 the game's cursor ringed, and BACK. A tap moves the game's own cursor and
 presses A (or B for BACK) inside `battle_controller_player.c`'s menu
 handlers, so the game does everything else as usual; `CtrBattle_Menu` finds
-the player's battler waiting in a menu.
+the player's battler waiting in a menu. The first rival battle and the old
+man's catching demo run on their own controller
+(`battle_controller_oak_old_man.c`), whose action menu takes the same taps.
 
 A button doesn't run its entry itself: it leaves a request that the field
 takes where it would open the START menu (`field_control_avatar.c`), so
@@ -103,6 +105,7 @@ does at power-on: Oak's speech uses BG2 without setting it.
 
 ## Next steps
 
-1. Play further (first battle, Viridian City) in Azahar, and try it on hardware.
+1. Play further (Viridian City, the Parcel) in Azahar, and try it on hardware.
+   A new game plays in Azahar to the rival battle in Oak's lab and back.
 2. Widescreen field view.
 3. Bring Emerald features over one at a time.
