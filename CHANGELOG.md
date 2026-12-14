@@ -2,11 +2,13 @@
 
 ## FRLG 3DS — unreleased
 
-- Dialogue on the touch screen: while someone talks in the field, the message
-  box is shown on the bottom screen instead of the top one, in place of the
-  buttons.
-- Skippable text: A or B, or a tap on the box, prints the rest of a page at
-  once; a tap on a printed page goes on.
+- Dialogue on the touch screen: while someone talks in the field, the text
+  fills the bottom screen at 3x (2x for long pages) instead of showing on the
+  top one.
+- Skippable text: A or B, or a tap on the touch screen, prints the rest of a
+  page at once; a tap on a printed page goes on.
+- Fixed: the Pokémon summary screen read freed memory when it opened and
+  closed.
 
 ## FRLG 3DS 0.1.0 — 2026-12-14
 

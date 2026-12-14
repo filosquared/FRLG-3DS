@@ -97,14 +97,14 @@ script runs, are greyed out. START still opens the game's own menu.
 ### Dialogue
 
 While someone or something is talking in the field (a person, a sign, Oak),
-the message box is shown on the touch screen only, in place of the buttons,
-at 1.5x like the top screen. It is the game's own window 0 (the standard text
-box), copied pixel for pixel from its tile data with its palette: letters
-appear as they print, and the box scrolls and shows the arrow as usual. The
-box counts as open while BG0's tilemap holds the window's first tile, which
-`PutWindowTilemap` puts there and `ClearWindowTilemap` replaces with the
-clear tile. While only the text changes, only the box is redrawn and copied
-to the screen.
+the message takes the whole touch screen. It comes from the game's own window
+0 (the standard text box): its pixels are cut into words (runs of ink less
+than six blank columns apart; a space is six) and laid out again across the
+screen at 3x, or 2x when the page doesn't fit, keeping the game's line breaks
+where they fit too. Letters appear as they print and the arrow ends the
+page. The box counts as open while BG0's tilemap holds the window's first
+tile, which `PutWindowTilemap` puts there and `ClearWindowTilemap` replaces
+with the clear tile.
 
 The top screen doesn't show it: `bg.c`'s `CopyBgTilemapBufferToVram` sends
 VRAM a copy of BG0's tilemap with the box and its frame cleared
@@ -115,9 +115,12 @@ keep their text on the top screen.
 
 Text can be skipped at any time. A or B while a page prints (wherever the
 game lets them speed it up, battles included) prints the rest of the page at
-once, and so does a tap on the box (`text_printer.c`'s `CtrText_SkipPage`);
-the page then waits for A as usual. A tap on a printed page presses A, unless
-another window (YES/NO, a list) is open, where A would choose something.
+once, and so does a tap anywhere on the touch screen (`text_printer.c`'s
+`CtrText_SkipPage`); the page then waits for A as usual. A tap on a printed
+page presses A, unless another window (YES/NO, a list) is open, where A would
+choose something. A tap that started while the message was up, or within
+half a second of it closing, doesn't reach the panel, so tapping through a
+conversation doesn't open the party.
 
 ### The region map
 
@@ -176,6 +179,10 @@ no harm, on the 3DS they fault.
 - **Callbacks after a free**: the naming screen, the trainer card and the
   battle transitions stop their blank callbacks before freeing their state
   (`naming_screen.c`, `trainer_card.c`, `battle_transition.c`).
+- **The summary screen** destroys its markings sprite before making one, and
+  its VBlank callback runs a frame after its state is freed: a NULL sprite is
+  skipped (`sprite.c`'s `DestroySpriteAndFreeResources`) and so is the
+  callback's page flip (`pokemon_summary_screen.c`).
 - **The region map** reads its cursor and its icons' sprites before they
   exist: a place name drawn as it opens, icons hidden before their task makes
   them. Those are skipped (`region_map.c`).

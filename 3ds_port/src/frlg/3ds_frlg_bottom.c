@@ -391,6 +391,12 @@ static u32 sFrame;
 /* Touch: where it went down, and where it is. */
 static bool8 sTouching;
 static s16 sTouchX, sTouchY;
+/* Taps through a message: one that went down while it was up, or came just
+ * after it closed, is for the message and doesn't reach the panel below. */
+#define TALK_GRACE_FRAMES 30
+static bool8 sTouchForMessage;
+static u32 sTalkEndFrame;
+static bool8 sWasTalking;
 
 /* The field takes input: what the START button needs. */
 static bool8 FieldIsFree(void)
@@ -433,8 +439,9 @@ bool8 CtrText_IsPrinting(u8 id);
  * screen. It counts as up while its tiles are in BG0's tilemap: the game puts
  * them there when a message opens and clears them when it closes. Not during
  * the "Previously on your quest" replay, whose boxes are the replay's own.
- * The top screen doesn't show the box (CtrMessage_OnlyOnBottom); a tap on it
- * here finishes the page or, once it is printed, presses A.
+ * It takes the whole screen. The top screen doesn't show the box
+ * (CtrMessage_OnlyOnBottom); a tap here finishes the page or, once it is
+ * printed, presses A.
  */
 #define MSG_TILES_W 26
 #define MSG_TILES_H 4
@@ -1071,56 +1078,34 @@ static void DrawIdle(void)
 }
 
 /*
- * The message box at 1.5x, where the buttons are (they are greyed out while
- * it is up). Each screen pixel averages the 2/3 of a GBA pixel square it
- * covers, so every letter keeps the same weight rather than the uneven
- * strokes of nearest sampling at 1.5x.
+ * The message, over the whole screen. The game's box is 26 tiles wide, too
+ * wide to grow much as it is, so its two lines are cut into words (runs of
+ * ink with less than MSG_WORD_GAP blank columns inside: a space is six, and
+ * no two letters of a word are that far apart) and laid out again
+ * across the screen at a whole multiple of the GBA's pixels: 3x while the page
+ * fits, else 2x, with the game's line breaks where they fit too. Words appear as the game prints them, and the arrow at the
+ * end of a page is a word of its own.
  */
-#define MSG_ZOOM_W (MSG_W * 3 / 2)
-#define MSG_ZOOM_H (MSG_H * 3 / 2)
-#define MSG_PAD 4
-#define MSG_BOX_W (MSG_ZOOM_W + MSG_PAD * 2)
-#define MSG_BOX_H (MSG_ZOOM_H + MSG_PAD * 2)
-#define MSG_BOX_X ((W - MSG_BOX_W) / 2)
-#define MSG_BOX_Y (CARDS_BOTTOM + 5 + (H - CARDS_BOTTOM - 5 - MSG_BOX_H) / 2)
+#define MSG_LINE_H 16
+#define MSG_LINES (MSG_H / MSG_LINE_H)
+#define MSG_MARGIN 14
+#define MSG_WORD_GAP 6
+#define MSG_SPACE 6
+#define MSG_MAX_WORDS 64
 
-/*
- * At 1.5x, every two GBA pixels become three screen pixels: the first and
- * last are whole GBA pixels and the middle one is half of each. sTapK is the
- * first GBA pixel a screen pixel covers and sTapW how much of it (of 2).
- */
-static u8 sTapKX[MSG_ZOOM_W], sTapWX[MSG_ZOOM_W];
-static u8 sTapKY[MSG_ZOOM_H], sTapWY[MSG_ZOOM_H];
-static bool8 sTapsReady;
-/* The window's pixels, one palette index a byte, with a spare column and row
- * so that a tap past the edge reads the box's own colour. */
-static u8 sMsgPixels[(MSG_H + 1) * (MSG_W + 1)];
+typedef struct {
+    u8 line, x0, x1;
+} MsgWord;
 
-static void BuildTaps(void)
-{
-    for (int o = 0; o < MSG_ZOOM_W; ++o)
-    {
-        int k = (2 * o) / 3, w = (3 * k + 3) - 2 * o;
-
-        sTapKX[o] = k;
-        sTapWX[o] = w > 2 ? 2 : w;
-    }
-    for (int o = 0; o < MSG_ZOOM_H; ++o)
-    {
-        int k = (2 * o) / 3, w = (3 * k + 3) - 2 * o;
-
-        sTapKY[o] = k;
-        sTapWY[o] = w > 2 ? 2 : w;
-    }
-    sTapsReady = TRUE;
-}
+/* The window's pixels, one palette index a byte. */
+static u8 sMsgPixels[MSG_H * MSG_W];
+static MsgWord sMsgWords[MSG_MAX_WORDS];
 
 static void DecodeMessage(const u8 *tiles)
 {
-    memset(sMsgPixels, 1, sizeof(sMsgPixels));
     for (int y = 0; y < MSG_H; ++y)
     {
-        u8 *row = &sMsgPixels[y * (MSG_W + 1)];
+        u8 *row = &sMsgPixels[y * MSG_W];
 
         for (int tx = 0; tx < MSG_TILES_W; ++tx)
         {
@@ -1135,57 +1120,107 @@ static void DecodeMessage(const u8 *tiles)
     }
 }
 
-/* The message box, drawn into the canvas; it covers its own rectangle only. */
+/* 0 is transparent and 1 the box's own colour: anything else is ink. */
+static bool8 ColumnHasInk(int line, int x)
+{
+    const u8 *p = &sMsgPixels[line * MSG_LINE_H * MSG_W + x];
+
+    for (int y = 0; y < MSG_LINE_H; ++y, p += MSG_W)
+        if (*p > 1)
+            return TRUE;
+    return FALSE;
+}
+
+static int FindWords(void)
+{
+    int n = 0;
+
+    for (int line = 0; line < MSG_LINES; ++line)
+    {
+        int start = -1, last = -1;
+
+        for (int x = 0; x < MSG_W; ++x)
+        {
+            if (!ColumnHasInk(line, x))
+                continue;
+            if (start >= 0 && x - last - 1 >= MSG_WORD_GAP && n < MSG_MAX_WORDS)
+            {
+                sMsgWords[n++] = (MsgWord){ line, start, last + 1 };
+                start = -1;
+            }
+            if (start < 0)
+                start = x;
+            last = x;
+        }
+        if (start >= 0 && n < MSG_MAX_WORDS)
+            sMsgWords[n++] = (MsgWord){ line, start, last + 1 };
+    }
+    return n;
+}
+
+static void DrawWord(const MsgWord *w, int sx, int sy, int scale, const u16 *pal)
+{
+    for (int y = 0; y < MSG_LINE_H; ++y)
+    {
+        const u8 *row = &sMsgPixels[(w->line * MSG_LINE_H + y) * MSG_W];
+
+        for (int x = w->x0; x < w->x1; ++x)
+            if (row[x] > 1)
+                FillRect(sx + (x - w->x0) * scale, sy + y * scale, scale, scale, pal[row[x]]);
+    }
+}
+
+/* Lays the words out at scale, each of the game's lines on a row of its own
+ * when breaks is set; draws them when draw is set. FALSE when they don't fit
+ * on the screen. */
+static bool8 LayOut(int n, int scale, bool8 breaks, bool8 draw, const u16 *pal)
+{
+    int width = (W - MSG_MARGIN * 2) / scale;
+    int rows = (H - MSG_MARGIN * 2) / (MSG_LINE_H * scale);
+    int x = 0, row = 0;
+
+    for (int i = 0; i < n; ++i)
+    {
+        int w = sMsgWords[i].x1 - sMsgWords[i].x0;
+
+        if (x > 0 && (x + w > width || (breaks && sMsgWords[i].line != sMsgWords[i - 1].line)))
+        {
+            x = 0;
+            ++row;
+        }
+        if (row >= rows)
+            return FALSE;
+        if (draw)
+            DrawWord(&sMsgWords[i], MSG_MARGIN + x * scale, MSG_MARGIN + row * MSG_LINE_H * scale, scale, pal);
+        x += w + MSG_SPACE;
+    }
+    return TRUE;
+}
+
+/* The whole canvas: the box's colour, a frame and the words. */
 static void DrawMessage(void)
 {
     const struct Window *win = MessageWindow();
     u16 pal[16];
-    int r[16], g[16], b[16];
+    int n, scale = 2;
+    bool8 breaks = FALSE;
 
     if (win == NULL)
         return;
-    if (!sTapsReady)
-        BuildTaps();
     for (int i = 0; i < 16; ++i)
-    {
-        /* 0 is the window's transparent colour: the box's own white under it */
         pal[i] = Rgb565(gPlttBufferFaded[win->window.paletteNum * 16 + (i ? i : 1)]);
-        r[i] = pal[i] >> 11;
-        g[i] = (pal[i] >> 5) & 63;
-        b[i] = pal[i] & 31;
-    }
     DecodeMessage(win->tileData);
-    Panel(MSG_BOX_X, MSG_BOX_Y, MSG_BOX_W, MSG_BOX_H, C_CARD_EDGE, pal[1]);
-    for (int oy = 0; oy < MSG_ZOOM_H; ++oy)
+    n = FindWords();
+    Panel(0, 0, W, H, C_CARD_EDGE, pal[1]);
+    /* The biggest that fits, keeping the game's line breaks if it can. */
+    for (int i = 0; i < 4; ++i)
     {
-        const u8 *row0 = &sMsgPixels[sTapKY[oy] * (MSG_W + 1)];
-        const u8 *row1 = row0 + (MSG_W + 1);
-        int wy0 = sTapWY[oy], wy1 = 2 - wy0;
-
-        for (int ox = 0; ox < MSG_ZOOM_W; ++ox)
-        {
-            int kx = sTapKX[ox], wx0 = sTapWX[ox], wx1 = 2 - wx0;
-            u8 c00 = row0[kx], c01 = row0[kx + 1], c10 = row1[kx], c11 = row1[kx + 1];
-            u16 c;
-
-            if (wx1 == 0) c01 = c00, c11 = c10;
-            if (wy1 == 0) c10 = c00, c11 = c01;
-            if (c00 == c01 && c00 == c10 && c00 == c11)
-            {
-                c = pal[c00];
-            }
-            else
-            {
-                int w00 = wx0 * wy0, w01 = wx1 * wy0, w10 = wx0 * wy1, w11 = wx1 * wy1;
-                int sr = r[c00] * w00 + r[c01] * w01 + r[c10] * w10 + r[c11] * w11;
-                int sg = g[c00] * w00 + g[c01] * w01 + g[c10] * w10 + g[c11] * w11;
-                int sb = b[c00] * w00 + b[c01] * w01 + b[c10] * w10 + b[c11] * w11;
-
-                c = (u16)(((sr >> 2) << 11) | ((sg >> 2) << 5) | (sb >> 2));
-            }
-            Put(MSG_BOX_X + MSG_PAD + ox, MSG_BOX_Y + MSG_PAD + oy, c);
-        }
+        scale = 3 - i / 2;
+        breaks = !(i & 1);
+        if (LayOut(n, scale, breaks, FALSE, pal))
+            break;
     }
+    LayOut(n, scale, breaks, TRUE, pal);
 }
 
 static void Draw(const View *v)
@@ -1196,6 +1231,11 @@ static void Draw(const View *v)
     if (!v->inGame)
     {
         DrawIdle();
+        return;
+    }
+    if (v->screen == SCREEN_FIELD && v->talking)
+    {
+        DrawMessage();
         return;
     }
     DrawHeader(v);
@@ -1214,8 +1254,6 @@ static void Draw(const View *v)
         DrawCard(i, &v->party[i], v->iconFrame, v->cardsPressed && v->party[i].species != SPECIES_NONE);
     if (v->screen == SCREEN_ACTIONS)
         DrawActions(v);
-    else if (v->talking)
-        DrawMessage();
     else
         for (int a = 0; a < ACT_COUNT; ++a)
             DrawButton(a, v);
@@ -1245,13 +1283,11 @@ static void Released(const View *v, int x, int y)
     case SCREEN_FIELD:
         if (v->talking)
         {
-            if (Inside(x, y, MSG_BOX_X, MSG_BOX_Y, MSG_BOX_W, MSG_BOX_H))
-            {
-                if (CtrText_IsPrinting(0))
-                    CtrText_SkipPage(0);
-                else if (!OtherWindowsUp())
-                    sPressA = TRUE;
-            }
+            /* Anywhere on the screen: it is all the message. */
+            if (CtrText_IsPrinting(0))
+                CtrText_SkipPage(0);
+            else if (!OtherWindowsUp())
+                sPressA = TRUE;
             break;
         }
         hit = ButtonAt(x, y);
@@ -1284,8 +1320,13 @@ static void HandleTouch(View *v)
 {
     const CtrInput *input = CtrInput_Get();
 
+    if (sWasTalking && !v->talking)
+        sTalkEndFrame = sFrame;
+    sWasTalking = v->talking;
     if (input->touchActive)
     {
+        if (!sTouching)
+            sTouchForMessage = v->talking || sFrame - sTalkEndFrame < TALK_GRACE_FRAMES;
         sTouching = TRUE;
         sTouchX = input->touchX;
         sTouchY = input->touchY;
@@ -1293,14 +1334,15 @@ static void HandleTouch(View *v)
     else if (sTouching)
     {
         sTouching = FALSE;
-        Released(v, sTouchX, sTouchY);
+        if (v->talking || !sTouchForMessage)
+            Released(v, sTouchX, sTouchY);
     }
     if (sTouching)
     {
         switch (v->screen)
         {
         case SCREEN_FIELD:
-            if (v->talking)
+            if (v->talking || sTouchForMessage)
                 break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
             v->cardsPressed = CardsAt(sTouchX, sTouchY) && ((v->enabled >> ACT_POKEMON) & 1);
@@ -1373,8 +1415,8 @@ void CtrBottom_Frame(void)
     HandleTouch(&sView);
     if (!sDirty && memcmp(&sView, &sShown, sizeof(sView)) == 0)
         return;
-    /* Only the message has changed (a letter printed, the arrow moved): its
-     * box alone is redrawn and sent. */
+    /* Only the message has changed (a letter printed, the arrow moved): it
+     * alone is redrawn, without the rest of the panel. */
     if (!sDirty && sView.talking && sShown.talking && sView.screen == sShown.screen)
     {
         View same = sView;
@@ -1384,7 +1426,7 @@ void CtrBottom_Frame(void)
         {
             sShown = sView;
             DrawMessage();
-            CtrBottom_BlitRect(sCanvas, MSG_BOX_X, MSG_BOX_Y, MSG_BOX_X + MSG_BOX_W, MSG_BOX_Y + MSG_BOX_H);
+            CtrBottom_Blit(sCanvas, 0, W);
             return;
         }
     }

@@ -6268,6 +6268,23 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 +}
 +#endif
 \ No newline at end of file
+diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
+index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..2284a7836f44eca01df43f8e0f713b3940344367 100644
+--- a/src/pokemon_summary_screen.c
++++ b/src/pokemon_summary_screen.c
+@@ -3123,6 +3123,12 @@ static void VBlankCB_PokemonSummaryScreen(void)
+     ProcessSpriteCopyRequests();
+     TransferPlttBuffer();
+ 
++#ifdef PORTABLE
++    // Freed on the way out, a frame before the next screen sets its own
++    // VBlank callback.
++    if (sMonSummaryScreen == NULL)
++        return;
++#endif
+     if (sMonSummaryScreen->flippingPages == FALSE)
+         return;
+ 
 diff --git a/src/region_map.c b/src/region_map.c
 index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e498b876c3d 100644
 --- a/src/region_map.c
@@ -6452,6 +6469,23 @@ index 97b695ee2f6fca80a3b78f52f6a444f696fe5814..1e5bd10e52c32cc6e28ea2f6d85efe2a
      return FALSE;
  }
  
+diff --git a/src/sprite.c b/src/sprite.c
+index d0198d53004775c8664dcccf57833e178833776e..369e10c21352abd69e7099f0216f6f4d4f912476 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -888,6 +888,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
+ 
+ void DestroySpriteAndFreeResources(struct Sprite *sprite)
+ {
++#ifdef PORTABLE
++    // The summary screen destroys its markings sprite before it has made
++    // one: on the GBA the NULL reads hit the BIOS and do nothing.
++    if (sprite == NULL)
++        return;
++#endif
+     FreeSpriteTiles(sprite);
+     FreeSpritePalette(sprite);
+     FreeSpriteOamMatrix(sprite);
 diff --git a/src/start_menu.c b/src/start_menu.c
 index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f3ad50e06 100644
 --- a/src/start_menu.c

@@ -28,8 +28,9 @@ controles) ele reutiliza para Kanto.
 - **Painel de toque** no lugar do menu START: nome do lugar, tempo de jogo,
   dinheiro, sua equipe e botões para POKéDEX, POKéMON, BAG, cartão de
   treinador, SAVE e OPTION.
-- **Diálogos na tela de toque**: quando alguém fala, a caixa de texto
-  aparece na tela de baixo em vez da de cima. Toque nela, ou aperte A ou B,
+- **Diálogos na tela de toque**: quando alguém fala, o texto ocupa a tela
+  de baixo inteira, em letras grandes, em vez de aparecer na de cima. Toque
+  em qualquer lugar, ou aperte A ou B,
   para mostrar a página inteira de uma vez; toque numa página pronta para
   continuar.
 - **Mapa da região** na tela de toque (toque no nome do lugar), com a sua
