@@ -1,6 +1,6 @@
 # Releasing
 
-> **FRLG 3DS versions** are source only: a Git tag (`frlg-vX.Y.Z`) and a
+> **FRLG 3DS versions** are source only: a Git tag (`vX.Y.Z`) and a
 > GitHub release whose notes come from `CHANGELOG.md`, with no assets. The
 > FireRed/LeafGreen build compiles the game's content into the `.3dsx`, so a
 > built game is never attached. The rest of this guide is the Emerald build's
