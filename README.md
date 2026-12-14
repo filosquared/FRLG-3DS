@@ -41,7 +41,7 @@ saving, input) it reuses for Kanto.
 | :--- | :--- |
 | **Native 3DS homebrew** | The decompiled game compiled for the ARM11, with libctru, Citro2D and Citro3D. The GBA picture is shown scaled up on the top screen. |
 | **Touch panel in place of the START menu** | The bottom screen shows the place name, play time and money, your party (icon, level, HP and status), and buttons for POKéDEX, POKéMON, BAG, your trainer card, SAVE and OPTION. Tap the party to open it. Buttons are greyed out when the menu could not be opened. |
-| **Dialogue on the touch screen** | When someone talks, the text fills the bottom screen in large letters instead of showing on the top one. Tap anywhere, or press A or B, to print the whole page at once; tap a printed page to go on. |
+| **Dialogue on the touch screen** | When someone talks, the text is shown on the bottom screen instead of the top one. Tap it, or press A or B, to print the whole page at once; tap a printed page to go on. SKIP runs through the whole conversation, stopping at any question. |
 | **Region map on the touch screen** | Tap the place name at the top to see the map of Kanto (or of the Sevii Islands you are on) with your position. |
 | **Battle buttons** | In battle the touch screen shows FIGHT, BAG, POKéMON and RUN, then your moves, coloured by type with their PP. |
 | **HMs without teaching them** | With an HM in your Bag and its badge, you can use its field move without a Pokémon knowing it. Cut, Strength, Surf, Rock Smash and Waterfall work when you face the tree, boulder or water. Fly and Flash appear in the party menu for the Pokémon that could learn them. |

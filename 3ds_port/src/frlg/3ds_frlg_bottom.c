@@ -368,6 +368,7 @@ typedef struct
      * hash, so that the panel is redrawn as the text prints) */
     bool8 talking;
     u32 messageHash;
+    bool8 skipping, skipDown;
 } View;
 
 static View sShown, sView;
@@ -380,6 +381,10 @@ static u8 sBattleTapFrames;
 static bool8 sShowMap;
 /* A tap on a printed message: A for the frame after it. */
 static bool8 sPressA;
+/* SKIP: the message runs to its end on its own, A after A, until it closes
+ * or asks something. */
+static bool8 sSkipping;
+static bool8 sSkipPressed;
 /* What CtrMessage_OnlyOnBottom last said: BG0 is sent again when it changes. */
 static bool8 sOnlyOnBottom;
 /* Where the player was last seen on the map: kept while in a battle or a
@@ -487,6 +492,31 @@ static bool8 OtherWindowsUp(void)
         if (gWindows[i].tileData != NULL && gWindows[i].window.bg == 0)
             return TRUE;
     return FALSE;
+}
+
+/* A for the message: only while a script holds the field (so that it can't
+ * talk to someone again once the message is done) and nothing else on BG0
+ * would take it as a choice. */
+static bool8 CanPressA(void)
+{
+    return !FieldIsFree() && gMain.callback1 == CB1_Overworld && !OtherWindowsUp();
+}
+
+static void RunSkip(void)
+{
+    if (!sSkipping)
+        return;
+    if (MessageWindow() == NULL || OtherWindowsUp())
+    {
+        sSkipping = sSkipPressed = FALSE;
+        return;
+    }
+    if (CtrText_IsPrinting(0))
+        CtrText_SkipPage(0);
+    /* A on every other frame: the game needs it let go between presses. */
+    else if (!sSkipPressed && CanPressA())
+        sPressA = TRUE;
+    sSkipPressed = !sSkipPressed && sPressA;
 }
 
 bool8 CtrMessage_OnlyOnBottom(void)
@@ -1078,20 +1108,32 @@ static void DrawIdle(void)
 }
 
 /*
- * The message, over the whole screen. The game's box is 26 tiles wide, too
- * wide to grow much as it is, so its two lines are cut into words (runs of
+ * The message, over the whole screen, at the size the top screen shows the
+ * game's text (1.5x), with SKIP below it. The box is 26 tiles wide, a little
+ * wider than the screen at 1.5x, so its two lines are cut into words (runs of
  * ink with less than MSG_WORD_GAP blank columns inside: a space is six, and
- * no two letters of a word are that far apart) and laid out again
- * across the screen at a whole multiple of the GBA's pixels: 3x while the page
- * fits, else 2x, with the game's line breaks where they fit too. Words appear as the game prints them, and the arrow at the
- * end of a page is a word of its own.
+ * no two letters of a word are that far apart) and laid out again on a
+ * GBA-sized page, keeping the game's line breaks where they fit. The page is
+ * then drawn at 1.5x, each screen pixel averaging the 2/3 of a GBA pixel
+ * square it covers, so every letter keeps the same weight rather than the
+ * uneven strokes of nearest sampling. Words appear as the game prints them,
+ * and the arrow at the end of a page is a word of its own.
  */
 #define MSG_LINE_H 16
 #define MSG_LINES (MSG_H / MSG_LINE_H)
-#define MSG_MARGIN 14
 #define MSG_WORD_GAP 6
 #define MSG_SPACE 6
 #define MSG_MAX_WORDS 64
+#define MSG_MARGIN 10
+#define SKIP_W 120
+#define SKIP_H 30
+#define SKIP_X ((W - SKIP_W) / 2)
+#define SKIP_Y (H - MSG_MARGIN - SKIP_H)
+/* The page, in GBA pixels, and its size on the screen. */
+#define PAGE_W ((W - MSG_MARGIN * 2) * 2 / 3)
+#define PAGE_H ((SKIP_Y - MSG_MARGIN * 2) * 2 / 3)
+#define PAGE_ZOOM_W (PAGE_W * 3 / 2)
+#define PAGE_ZOOM_H (PAGE_H * 3 / 2)
 
 typedef struct {
     u8 line, x0, x1;
@@ -1100,6 +1142,34 @@ typedef struct {
 /* The window's pixels, one palette index a byte. */
 static u8 sMsgPixels[MSG_H * MSG_W];
 static MsgWord sMsgWords[MSG_MAX_WORDS];
+/* The page laid out, with a spare column and row in the box's colour for the
+ * filter's last taps. */
+static u8 sPage[(PAGE_H + 1) * (PAGE_W + 1)];
+/* At 1.5x, every two GBA pixels become three screen pixels: the first and
+ * last are whole GBA pixels and the middle one is half of each. sTapK is the
+ * first GBA pixel a screen pixel covers and sTapW how much of it (of 2). */
+static u8 sTapKX[PAGE_ZOOM_W], sTapWX[PAGE_ZOOM_W];
+static u8 sTapKY[PAGE_ZOOM_H], sTapWY[PAGE_ZOOM_H];
+static bool8 sTapsReady;
+
+static void BuildTaps(void)
+{
+    for (int o = 0; o < PAGE_ZOOM_W; ++o)
+    {
+        int k = (2 * o) / 3, w = (3 * k + 3) - 2 * o;
+
+        sTapKX[o] = k;
+        sTapWX[o] = w > 2 ? 2 : w;
+    }
+    for (int o = 0; o < PAGE_ZOOM_H; ++o)
+    {
+        int k = (2 * o) / 3, w = (3 * k + 3) - 2 * o;
+
+        sTapKY[o] = k;
+        sTapWY[o] = w > 2 ? 2 : w;
+    }
+    sTapsReady = TRUE;
+}
 
 static void DecodeMessage(const u8 *tiles)
 {
@@ -1158,69 +1228,119 @@ static int FindWords(void)
     return n;
 }
 
-static void DrawWord(const MsgWord *w, int sx, int sy, int scale, const u16 *pal)
+static void PutWord(const MsgWord *w, int px, int py)
 {
-    for (int y = 0; y < MSG_LINE_H; ++y)
-    {
-        const u8 *row = &sMsgPixels[(w->line * MSG_LINE_H + y) * MSG_W];
+    int width = w->x1 - w->x0;
 
-        for (int x = w->x0; x < w->x1; ++x)
-            if (row[x] > 1)
-                FillRect(sx + (x - w->x0) * scale, sy + y * scale, scale, scale, pal[row[x]]);
-    }
+    if (px + width > PAGE_W)
+        width = PAGE_W - px;
+    for (int y = 0; y < MSG_LINE_H && py + y < PAGE_H; ++y)
+        memcpy(&sPage[(py + y) * (PAGE_W + 1) + px], &sMsgPixels[(w->line * MSG_LINE_H + y) * MSG_W + w->x0], width);
 }
 
-/* Lays the words out at scale, each of the game's lines on a row of its own
- * when breaks is set; draws them when draw is set. FALSE when they don't fit
- * on the screen. */
-static bool8 LayOut(int n, int scale, bool8 breaks, bool8 draw, const u16 *pal)
+/* Lays the words out on the page, each of the game's lines on a row of its
+ * own when breaks is set; puts them there when put is set. FALSE when they
+ * don't fit. */
+static bool8 LayOut(int n, bool8 breaks, bool8 put)
 {
-    int width = (W - MSG_MARGIN * 2) / scale;
-    int rows = (H - MSG_MARGIN * 2) / (MSG_LINE_H * scale);
+    int rows = PAGE_H / MSG_LINE_H;
     int x = 0, row = 0;
 
     for (int i = 0; i < n; ++i)
     {
         int w = sMsgWords[i].x1 - sMsgWords[i].x0;
 
-        if (x > 0 && (x + w > width || (breaks && sMsgWords[i].line != sMsgWords[i - 1].line)))
+        if (x > 0 && (x + w > PAGE_W || (breaks && sMsgWords[i].line != sMsgWords[i - 1].line)))
         {
             x = 0;
             ++row;
         }
         if (row >= rows)
             return FALSE;
-        if (draw)
-            DrawWord(&sMsgWords[i], MSG_MARGIN + x * scale, MSG_MARGIN + row * MSG_LINE_H * scale, scale, pal);
+        if (put)
+            PutWord(&sMsgWords[i], x, row * MSG_LINE_H);
         x += w + MSG_SPACE;
     }
     return TRUE;
 }
 
-/* The whole canvas: the box's colour, a frame and the words. */
-static void DrawMessage(void)
+static const u8 sSkipLabel[] = { CHAR_S, CHAR_K, CHAR_I, CHAR_P, EOS };
+static const u8 sSkippingLabel[] = { CHAR_S, CHAR_K, CHAR_I, CHAR_P, CHAR_P, CHAR_I, CHAR_N, CHAR_G, CHAR_ELLIPSIS, EOS };
+
+static void DrawSkip(bool8 skipping, bool8 down)
+{
+    u16 fill = skipping || down ? C_BUTTON_DOWN : C_BUTTON;
+    int lip = skipping || down ? 0 : 3;
+
+    Panel(SKIP_X, SKIP_Y, SKIP_W, SKIP_H, C_BUTTON_EDGE, fill);
+    if (lip)
+        FillRect(SKIP_X + 2, SKIP_Y + SKIP_H - 2 - lip, SKIP_W - 4, lip, C_BUTTON_LIP);
+    DrawStrCentred(&sNormal, skipping ? sSkippingLabel : sSkipLabel, SKIP_X + SKIP_W / 2,
+                   SKIP_Y + (SKIP_H - 14) / 2 - (lip ? 1 : 0), C_TEXT, C_TEXT_SHADOW);
+}
+
+/* The whole canvas: the box's colour, a frame, the page and SKIP. */
+static void DrawMessage(const View *v)
 {
     const struct Window *win = MessageWindow();
     u16 pal[16];
-    int n, scale = 2;
-    bool8 breaks = FALSE;
+    int r[16], g[16], b[16];
+    int n;
 
     if (win == NULL)
         return;
+    if (!sTapsReady)
+        BuildTaps();
     for (int i = 0; i < 16; ++i)
+    {
+        /* 0 is the window's transparent colour: the box's own under it */
         pal[i] = Rgb565(gPlttBufferFaded[win->window.paletteNum * 16 + (i ? i : 1)]);
+        r[i] = pal[i] >> 11;
+        g[i] = (pal[i] >> 5) & 63;
+        b[i] = pal[i] & 31;
+    }
     DecodeMessage(win->tileData);
     n = FindWords();
-    Panel(0, 0, W, H, C_CARD_EDGE, pal[1]);
-    /* The biggest that fits, keeping the game's line breaks if it can. */
-    for (int i = 0; i < 4; ++i)
+    memset(sPage, 1, sizeof(sPage));
+    if (!LayOut(n, TRUE, TRUE))
     {
-        scale = 3 - i / 2;
-        breaks = !(i & 1);
-        if (LayOut(n, scale, breaks, FALSE, pal))
-            break;
+        memset(sPage, 1, sizeof(sPage));
+        LayOut(n, FALSE, TRUE);
     }
-    LayOut(n, scale, breaks, TRUE, pal);
+    Panel(0, 0, W, H, C_CARD_EDGE, pal[1]);
+    for (int oy = 0; oy < PAGE_ZOOM_H; ++oy)
+    {
+        const u8 *row0 = &sPage[sTapKY[oy] * (PAGE_W + 1)];
+        const u8 *row1 = row0 + (PAGE_W + 1);
+        int wy0 = sTapWY[oy], wy1 = 2 - wy0;
+
+        for (int ox = 0; ox < PAGE_ZOOM_W; ++ox)
+        {
+            int kx = sTapKX[ox], wx0 = sTapWX[ox], wx1 = 2 - wx0;
+            u8 c00 = row0[kx], c01 = row0[kx + 1], c10 = row1[kx], c11 = row1[kx + 1];
+            u16 c;
+
+            if (wx1 == 0) c01 = c00, c11 = c10;
+            if (wy1 == 0) c10 = c00, c11 = c01;
+            if (c00 == c01 && c00 == c10 && c00 == c11)
+            {
+                if (c00 <= 1)
+                    continue; /* the box's colour, already there */
+                c = pal[c00];
+            }
+            else
+            {
+                int w00 = wx0 * wy0, w01 = wx1 * wy0, w10 = wx0 * wy1, w11 = wx1 * wy1;
+                int sr = r[c00] * w00 + r[c01] * w01 + r[c10] * w10 + r[c11] * w11;
+                int sg = g[c00] * w00 + g[c01] * w01 + g[c10] * w10 + g[c11] * w11;
+                int sb = b[c00] * w00 + b[c01] * w01 + b[c10] * w10 + b[c11] * w11;
+
+                c = (u16)(((sr >> 2) << 11) | ((sg >> 2) << 5) | (sb >> 2));
+            }
+            Put(MSG_MARGIN + ox, MSG_MARGIN + oy, c);
+        }
+    }
+    DrawSkip(v->skipping, v->skipDown);
 }
 
 static void Draw(const View *v)
@@ -1235,7 +1355,7 @@ static void Draw(const View *v)
     }
     if (v->screen == SCREEN_FIELD && v->talking)
     {
-        DrawMessage();
+        DrawMessage(v);
         return;
     }
     DrawHeader(v);
@@ -1283,10 +1403,12 @@ static void Released(const View *v, int x, int y)
     case SCREEN_FIELD:
         if (v->talking)
         {
-            /* Anywhere on the screen: it is all the message. */
-            if (CtrText_IsPrinting(0))
+            if (Inside(x, y, SKIP_X, SKIP_Y, SKIP_W, SKIP_H))
+                sSkipping = TRUE;
+            /* Anywhere else on the screen: it is all the message. */
+            else if (CtrText_IsPrinting(0))
                 CtrText_SkipPage(0);
-            else if (!OtherWindowsUp())
+            else if (CanPressA())
                 sPressA = TRUE;
             break;
         }
@@ -1342,6 +1464,8 @@ static void HandleTouch(View *v)
         switch (v->screen)
         {
         case SCREEN_FIELD:
+            if (v->talking)
+                v->skipDown = Inside(sTouchX, sTouchY, SKIP_X, SKIP_Y, SKIP_W, SKIP_H);
             if (v->talking || sTouchForMessage)
                 break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
@@ -1411,7 +1535,9 @@ void CtrBottom_Frame(void)
             ScheduleBgCopyTilemapToVram(0);
         sOnlyOnBottom = only;
     }
+    RunSkip();
     ReadView(&sView);
+    sView.skipping = sSkipping;
     HandleTouch(&sView);
     if (!sDirty && memcmp(&sView, &sShown, sizeof(sView)) == 0)
         return;
@@ -1425,7 +1551,7 @@ void CtrBottom_Frame(void)
         if (memcmp(&same, &sShown, sizeof(same)) == 0)
         {
             sShown = sView;
-            DrawMessage();
+            DrawMessage(&sView);
             CtrBottom_Blit(sCanvas, 0, W);
             return;
         }
@@ -1443,6 +1569,7 @@ void CtrBottom_SoftReset(void)
     sBattleTap = NO_ACTION;
     sShowMap = FALSE;
     sPressA = FALSE;
+    sSkipping = sSkipPressed = FALSE;
     sMapX = sMapY = -1;
     sMapArtRegion = 0xFF;
     sPlayerIconReady = FALSE;

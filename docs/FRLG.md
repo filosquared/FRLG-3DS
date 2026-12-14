@@ -97,14 +97,22 @@ script runs, are greyed out. START still opens the game's own menu.
 ### Dialogue
 
 While someone or something is talking in the field (a person, a sign, Oak),
-the message takes the whole touch screen. It comes from the game's own window
-0 (the standard text box): its pixels are cut into words (runs of ink less
-than six blank columns apart; a space is six) and laid out again across the
-screen at 3x, or 2x when the page doesn't fit, keeping the game's line breaks
-where they fit too. Letters appear as they print and the arrow ends the
-page. The box counts as open while BG0's tilemap holds the window's first
-tile, which `PutWindowTilemap` puts there and `ClearWindowTilemap` replaces
-with the clear tile.
+the message takes the touch screen, with a SKIP button below it. The text is
+the size the top screen shows the game's text (1.5x). It comes from the
+game's own window 0 (the standard text box), which is a little wider than
+the screen at that size, so its pixels are cut into words (runs of ink less
+than six blank columns apart; a space is six) and laid out again on a
+GBA-sized page, keeping the game's line breaks where they fit. The page is
+drawn at 1.5x with each screen pixel averaging the GBA pixels it covers.
+Letters appear as they print and the arrow ends the page. The box counts as
+open while BG0's tilemap holds the window's first tile, which
+`PutWindowTilemap` puts there and `ClearWindowTilemap` replaces with the
+clear tile.
+
+SKIP runs the rest of the conversation: each page is printed at once and A
+is pressed on every other frame, until the message closes or another window
+(YES/NO, a list) asks something. A is only pressed while a script holds the
+field, so a finished conversation can't start again.
 
 The top screen doesn't show it: `bg.c`'s `CopyBgTilemapBufferToVram` sends
 VRAM a copy of BG0's tilemap with the box and its frame cleared
@@ -115,7 +123,7 @@ keep their text on the top screen.
 
 Text can be skipped at any time. A or B while a page prints (wherever the
 game lets them speed it up, battles included) prints the rest of the page at
-once, and so does a tap anywhere on the touch screen (`text_printer.c`'s
+once, and so does a tap anywhere else on the touch screen (`text_printer.c`'s
 `CtrText_SkipPage`); the page then waits for A as usual. A tap on a printed
 page presses A, unless another window (YES/NO, a list) is open, where A would
 choose something. A tap that started while the message was up, or within

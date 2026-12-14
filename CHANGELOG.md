@@ -3,8 +3,10 @@
 ## FRLG 3DS — unreleased
 
 - Dialogue on the touch screen: while someone talks in the field, the text
-  fills the bottom screen at 3x (2x for long pages) instead of showing on the
+  is shown on the bottom screen, at the top screen's size, instead of on the
   top one.
+- SKIP: a button under the text that runs through the whole conversation,
+  stopping at any question.
 - Skippable text: A or B, or a tap on the touch screen, prints the rest of a
   page at once; a tap on a printed page goes on.
 - Fixed: the Pokémon summary screen read freed memory when it opened and
