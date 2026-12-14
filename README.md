@@ -33,13 +33,13 @@ saving, input) it reuses for Kanto.
 | :--- | :--- |
 | **Tested in Azahar** | Intro, title screen, new game (Oak's speech, naming), Pallet Town, Oak's lab, choosing a starter, the first rival battle, wild battles, saving and CONTINUE, the START menu and the screens it opens (party, Bag, trainer card, save, options), the Fly map, Surf. |
 | **Not tested yet** | Everything past Oak's lab: Viridian City onwards, gyms, the Sevii Islands, the post-game. Real 3DS hardware. |
-| **Not available** | Wireless play (Union Room, trades and link battles: the game is told there is no adapter), languages other than English, a widescreen field, the Emerald build's options pages, voxel world, day/night and follower Pokémon. |
+| **Not available** | Wireless play (Union Room, trades and link battles: the game is told there is no adapter), languages other than English, the Emerald build's options pages, voxel world, day/night and follower Pokémon. |
 
 ## Features
 
 | | |
 | :--- | :--- |
-| **Native 3DS homebrew** | The decompiled game compiled for the ARM11, with libctru, Citro2D and Citro3D. The GBA picture is shown scaled up on the top screen. |
+| **Native 3DS homebrew** | The decompiled game compiled for the ARM11, with libctru, Citro2D and Citro3D. The field fills the whole top screen at its real size, 25×15 tiles instead of 15×10; other screens are the GBA picture scaled up. |
 | **Touch panel in place of the START menu** | The bottom screen shows the place name, play time and money, your party (icon, level, HP and status), and buttons for POKéDEX, MAP, BAG, your trainer card, SAVE and OPTION. Tap the party to open it. Buttons are greyed out when the menu could not be opened. |
 | **Typing on the touch screen** | Whenever the game asks for a name, the touch screen shows a keyboard: letters, a case key, digits and symbols, SPACE, DEL and OK. |
 | **Dialogue on the touch screen** | When someone talks, the text is shown on the bottom screen instead of the top one. Tap it, or press A or B, to print the whole page at once; tap a printed page to go on. SKIP runs through the whole conversation, stopping at any question. |

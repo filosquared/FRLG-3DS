@@ -1373,6 +1373,13 @@ static void ColourClear(C3D_RenderTarget *target, uint32_t color)
  * composed, that band's values in place of the registers (Reg).
  */
 static bool sTransitionRequested, sTransition;
+/*
+ * A stage shown 1:1 over the whole view (CtrVideo_SetStageWide): the game
+ * keeps its tilemaps filled past the GBA screen, so layers 1-3 are drawn
+ * across the view as they lie and layer 0 - the text boxes - stays the GBA
+ * picture. Sprites come back from the other side as on the 2D field.
+ */
+static bool sStageWideRequested, sStageWide;
 /* Composing the transition's own picture: GBA geometry (RenderTransition). */
 static bool sTransitionCompose;
 static const uint16_t (*sLineRegs)[CTR_LINE_REGS];
@@ -1384,6 +1391,16 @@ static unsigned Reg(unsigned offset)
         return 0;
     if (sRegLine && offset - CTR_LINE_REG_FIRST < CTR_LINE_REGS * 2)
         return sRegLine[(offset - CTR_LINE_REG_FIRST) / 2];
+    /*
+     * A wide stage is only asked for under no window or one that takes in
+     * the whole GBA screen (FireRed's field keeps window 0 on over it): read
+     * as no window, so the margins are not "outside" it. Where that window
+     * leaves out colour effects they are left out everywhere.
+     */
+    if (sStageWide && offset == 0)
+        return sMemory.regs[0] & ~0xe000u;
+    if (sStageWide && offset == 0x50 && (sMemory.regs[0] & 0x2000) && !(sMemory.regs[0x48 / 2] & 0x20))
+        return sMemory.regs[0x50 / 2] & ~0xc0u;
     return sMemory.regs[offset / 2];
 }
 static unsigned Min(unsigned a, unsigned b) { return a < b ? a : b; }
@@ -2471,7 +2488,7 @@ static void StageUnderlay(void)
     sUnderlaid = false;
     /* Under windows the margins may be the backdrop on purpose (the
      * letterbox, which flashes with it), so nothing is assumed there. */
-    if (!sStage || StageUnfaded() || (display & 128) || (display & 0x6000)) return;
+    if (!sStage || sStageWide || StageUnfaded() || (display & 128) || (display & 0x6000)) return;
     for (unsigned bg = 0; bg < 4; ++bg)
         if ((display & (0x100u << bg)) && !sScrolls[bg] && mode != 2 && !(mode == 1 && bg == 2))
             still = true;
@@ -2784,6 +2801,14 @@ static void DrawStageBg(unsigned bg)
     int top, bottom;
     bool wraps = sScrolls[bg];
 
+    if (sStageWide)
+    {
+        if (bg == 0)
+            DrawStageCell(bg, 0, 240, 0, 160, -1, -1, 0, 160);
+        else
+            DrawStageCell(bg, VIEW_LEFT, VIEW_RIGHT, VIEW_TOP, VIEW_BOTTOM, -1, -1, 0, 160);
+        return;
+    }
     PictureRows(bg, &top, &bottom);
     /*
      * The cable car's ride: its trees, ground and pylons scroll, and wrapped
@@ -5441,6 +5466,16 @@ static bool DrawStageBgTex(unsigned bg)
     bool wraps;
 
     if (!sStage || !LayerDrawable(bg)) return false;
+    if (sStageWide)
+    {
+        ViewBase();
+        if (bg == 0)
+            DrawLayerRect(bg, 0, 240, 0, 160, 0, 0, 1, 1, false, 0, 160);
+        else
+            DrawLayerRect(bg, VIEW_LEFT, VIEW_RIGHT, VIEW_TOP, VIEW_BOTTOM, VIEW_LEFT, VIEW_TOP, 1, 1,
+                          false, 0, 160);
+        return true;
+    }
     if (sStageFaded)
     {
         ViewBase();
@@ -6022,7 +6057,7 @@ static void DrawObjects(unsigned priority, bool effects)
         unsigned boxW = affine && (attr0 & 0x200) ? width * 2 : width;
         unsigned boxH = affine && (attr0 & 0x200) ? height * 2 : height;
         int x = attr1 & 511, y = attr0 & 255;
-        if (sStage || sCentred || sBattle || sTransitionCompose)
+        if ((sStage && !sStageWide) || sCentred || sBattle || sTransitionCompose)
         {
             /*
              * The GBA's own reading: a sprite only comes back from the other
@@ -12517,6 +12552,7 @@ void CtrVideo_Present(void)
     sStage = sStageRequested;
     sStageFaded = sStage && sStageFadedRequested;
     sStageZoomed = sStage && sStageZoomedRequested;
+    sStageWide = sStage && sStageWideRequested && !sStageZoomed && !sStageFaded;
     sCentred = sCentredRequested != CTR_CENTRED_NONE && !sStage;
     sCentredScreen = sCentred ? sCentredRequested : CTR_CENTRED_NONE;
     sBattle = sBattleRequested && !sStage && !sCentred;
@@ -13185,6 +13221,7 @@ const CtrVideoStats *CtrVideo_GetStats(void) { return &sStats; }
 void CtrVideo_SetStage(bool stage) { sStageRequested = stage; }
 void CtrVideo_SetStageFaded(bool faded) { sStageFadedRequested = faded; }
 void CtrVideo_SetStageZoomed(bool zoomed) { sStageZoomedRequested = zoomed; }
+void CtrVideo_SetStageWide(bool wide) { sStageWideRequested = wide; }
 void CtrVideo_SetStageBottom(int rows) { sStageBottom = rows < 16 ? 16 : rows > 160 ? 160 : rows; }
 
 /* Bands over and under a cropped stage: canvas is width x (2 * bandH), its

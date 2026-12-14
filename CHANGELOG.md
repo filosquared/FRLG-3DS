@@ -2,6 +2,11 @@
 
 ## FRLG 3DS — unreleased
 
+- Wide field: the field fills the whole top screen at its real size,
+  showing 25×15 tiles instead of 15×10, with the people and the next town
+  or route coming into view at its edges. Menus and text boxes stay in the
+  middle; caves lit by Flash, weather and battles show the GBA picture
+  magnified as before.
 - Typing on the touch screen: whenever the game asks for a name, the bottom
   screen shows a keyboard (letters, case, digits and symbols, SPACE, DEL,
   OK).

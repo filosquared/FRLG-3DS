@@ -73,6 +73,38 @@ Launcher; sound needs `SD:/3ds/dspfirm.cdc`. In
   frame (`CtrGame_WaitFrame`). The GBA's registers, VRAM, OAM and palette are
   arrays the compositor reads.
 
+## The wide field
+
+The field is shown 1:1 across the whole 400×240 top screen: the GBA's
+240×160 picture in the middle, with 80 more pixels of map on either side and
+40 above and below (25×15 metatiles instead of 15×10). Menus, the text boxes
+and the start menu stay where the game puts them, in the GBA picture's
+rectangle in the middle.
+
+- `field_camera.c` keeps a 64-column tilemap ring (layers 1–3 are 512 pixels
+  wide on the 3DS, `overworld.c`): a step redraws the column or row coming
+  into the wider view, columns `x-6` and `x+21` and rows `y` and `y+14`
+  around the camera.
+- `fieldmap.c` (`CtrFieldmap_DrawnMetatileAt`) draws what lies past the
+  game's own 7-metatile margin from the connected map itself, so the next
+  town or route is there at the screen's edge.
+- `event_object_movement.c` spawns people and objects for the wider view,
+  those in the GBA screen first; when all 16 slots are taken, the one
+  farthest away outside the GBA screen makes room. They are kept, and their
+  sprites drawn, 80 pixels further to either side and 40 further up and
+  down.
+- `sprite.c` anchors each sprite's OAM entries to its real position, so a
+  sprite past the bottom or the right of the GBA screen is not drawn back at
+  its top or left; unused OAM entries are hidden rather than parked at the
+  screen's corner.
+- The compositor (`CtrVideo_SetStageWide`) draws layers 1–3 across the view
+  and layer 0, the text boxes, as the GBA picture. FireRed keeps window 0 on
+  over the whole screen in the field; that counts as no window.
+- `3ds_frlg_game.c` asks for it only for the plain field (`WideField`): any
+  other window (Flash, the battle transitions, the quest log's bars), a
+  scanline effect or weather other than sun and shade, and every screen
+  that is not the field, are the GBA picture magnified as before.
+
 ## The touch panel
 
 `3ds_frlg_bottom.c` draws the bottom screen in place of the START menu. It is
@@ -306,18 +338,10 @@ breakpoint in the field (for example `CtrBottom_TakeStartMenuRequest`), then
 
 1. **Play further**: Viridian City and the Parcel, the first gyms, then the
    rest of Kanto and the Sevii Islands. Try it on real hardware.
-2. **Widescreen field**. The stage uses 360 of the top screen's 400 pixels.
-   Filling the width at the same zoom is about 13 GBA pixels a side, already
-   past the field's 256-pixel tilemap. The Emerald build's field is the real
-   thing: the game laid out 400 pixels wide and shown 1:1 (25×15 metatiles),
-   with a 64-column tilemap ring and the camera stopping at a map's edge
-   (`field_camera.c`, `fieldmap.c`), map objects spawned for the wider view
-   (`event_object_movement.c`, `3ds_field_view.c`), weather and field effects
-   covering it, and every menu centred on the wider screen. For FireRed that
-   is a stage of its own: port those `0005-port-hooks.patch` hunks to
-   pokefirered's near-identical field code, switch the field to the
-   compositor's overworld path (`CtrGame_IsOverworld`), then centre the menus
-   one at a time.
+2. **Wide field everywhere**: Flash caves, weather and the field's own
+   windows (the fly and teleport effects, the quest log) still show the GBA
+   picture magnified; each could be laid out for the 400-pixel view as the
+   Emerald build does.
 3. **Options pages**, so that features such as HMs without the move can be
    switched off, then the Emerald build's other features one at a time.
 4. **Own save folder**: saves still go to the Emerald build's

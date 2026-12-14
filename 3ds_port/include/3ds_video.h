@@ -183,6 +183,9 @@ void CtrVideo_SetStageFaded(bool faded);
 /* A stage shown magnified, as large as the top screen holds what can be seen
  * of it, centred (the legendaries' cutscenes; 3ds_video.c, RenderEye). */
 void CtrVideo_SetStageZoomed(bool zoomed);
+/* A stage shown 1:1 over the whole view, its tilemaps filled past the GBA
+ * screen by the game (FireRed's field); layer 0 stays the GBA picture. */
+void CtrVideo_SetStageWide(bool wide);
 bool CtrVideo_StageZoomed(void);
 /* A zoomed stage seen down to this row only (160: all of it), filling the
  * screen's width, its bottom at the screen's, its top row drawn on up to the

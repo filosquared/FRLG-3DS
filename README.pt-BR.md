@@ -25,6 +25,9 @@ controles) ele reutiliza para Kanto.
 
 - O jogo: introdução, tela de título, novo jogo, o mapa, batalhas, o menu
   START e suas telas, salvar e CONTINUE. FireRed e LeafGreen, em inglês.
+- **Mapa em tela larga**: o mapa ocupa a tela de cima inteira no tamanho
+  real, com 25×15 quadrados em vez de 15×10; as outras telas são a imagem do
+  GBA ampliada.
 - **Painel de toque** no lugar do menu START: nome do lugar, tempo de jogo,
   dinheiro, sua equipe e botões para POKéDEX, MAP, BAG, cartão de
   treinador, SAVE e OPTION. Toque na equipe para abri-la.
@@ -45,7 +48,7 @@ controles) ele reutiliza para Kanto.
   Strength, Surf, Rock Smash e Waterfall funcionam no mapa, e Fly e Flash
   aparecem no menu da equipe.
 
-Ainda não há: jogo sem fio, outros idiomas, tela larga no mapa, as opções,
+Ainda não há: jogo sem fio, outros idiomas, as opções,
 o mundo voxel, dia/noite e Pokémon seguidores da versão Emerald.
 
 ## Sem download: você mesmo compila

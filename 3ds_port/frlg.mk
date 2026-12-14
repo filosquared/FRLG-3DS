@@ -7,9 +7,10 @@
 # This is the first stage of the FireRed/LeafGreen port: the game boots and
 # plays on the top screen with its sound and its save. What it leaves out of
 # the Emerald build (full.mk), for later stages:
-#   - the GBA geometry is kept for every screen (DISPLAY_WIDTH 240): the whole
-#     picture is shown as one stage, scaled to the top screen, rather than the
-#     widened field and the centred menus;
+#   - the GBA geometry is kept for every screen (DISPLAY_WIDTH 240): each
+#     screen is shown as one stage, scaled to the top screen, except the plain
+#     field, which the game lays out 400x240 and the stage shows 1:1
+#     (CtrVideo_SetStageWide); the menus are not centred on the wider screen;
 #   - the game's graphics are linked into its read-only data (INCBIN expanded
 #     by preproc), so there is no asset index, and no map payloads: the data
 #     bundle (romfs/gamedata) carries them all;

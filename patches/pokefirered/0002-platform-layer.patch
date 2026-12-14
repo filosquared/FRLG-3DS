@@ -1217,6 +1217,363 @@ index a3a2374beafc956f2e75203d1d84ce56f52a80a1..f336066c7bf24f84f7ac7825e32acf46
  
          switch (gDma3Requests[gDma3RequestCursor].mode)
          {
+diff --git a/src/event_object_movement.c b/src/event_object_movement.c
+index 8e82824d376d566dbff5ac863f1013d10ad5ec8b..4319d3ecd18a77868ecad5eab626b2cfbe693c84 100644
+--- a/src/event_object_movement.c
++++ b/src/event_object_movement.c
+@@ -1789,11 +1789,105 @@ u8 CreateFameCheckerObject(u8 graphicsId, u8 localId, s16 x, s16 y)
+     return spriteId;
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The 3DS field (field_camera.c) shows 80 pixels more of the map either side
++ * than the GBA's and 40 more above and below: 5 metatiles across, 2.5 up and
++ * down. People are spawned and kept within that view, with the GBA's margin
++ * round it. There is room for OBJECT_EVENTS_COUNT of them, which the wider
++ * view can outnumber: the people within the GBA's own window come first,
++ * and when one of them finds no room, someone out beyond it gives up theirs.
++ */
++#define WIDE_VIEW_X 5
++#define WIDE_VIEW_TOP 2
++
++static bool8 InGbaObjectWindow(s16 x, s16 y)
++{
++    return x >= gSaveBlock1Ptr->pos.x - 2 && x <= gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2
++        && y >= gSaveBlock1Ptr->pos.y && y <= gSaveBlock1Ptr->pos.y + MAP_OFFSET_H + 2;
++}
++
++static bool8 IsLinkPlayerObject(u8 objectEventId)
++{
++    u8 j;
++
++    for (j = 0; j < NELEMS(gLinkPlayerObjectEvents); j++)
++        if (gLinkPlayerObjectEvents[j].active && objectEventId == gLinkPlayerObjectEvents[j].objEventId)
++            return TRUE;
++    return FALSE;
++}
++
++// Makes room: the person furthest from the player of those out beyond the
++// GBA's window that nothing is moving or holding.
++static bool8 EvictWideViewObject(void)
++{
++    s16 px = gSaveBlock1Ptr->pos.x + MAP_OFFSET, py = gSaveBlock1Ptr->pos.y + MAP_OFFSET;
++    int best = -1, bestDistance = -1;
++    u8 i;
++
++    for (i = 0; i < OBJECT_EVENTS_COUNT; i++)
++    {
++        struct ObjectEvent *objectEvent = &gObjectEvents[i];
++        int dx, dy, distance;
++
++        if (!objectEvent->active || objectEvent->isPlayer || objectEvent->frozen || objectEvent->heldMovementActive
++         || IsLinkPlayerObject(i))
++            continue;
++        if (InGbaObjectWindow(objectEvent->currentCoords.x, objectEvent->currentCoords.y)
++         || InGbaObjectWindow(objectEvent->initialCoords.x, objectEvent->initialCoords.y))
++            continue;
++        dx = objectEvent->currentCoords.x - px;
++        dy = objectEvent->currentCoords.y - py;
++        distance = dx * dx + dy * dy;
++        if (distance > bestDistance)
++            best = i, bestDistance = distance;
++    }
++    if (best < 0)
++        return FALSE;
++    RemoveObjectEvent(&gObjectEvents[best]);
++    return TRUE;
++}
++#endif
++
+ void TrySpawnObjectEvents(s16 cameraX, s16 cameraY)
+ {
+     u8 i;
+     u8 objectCount;
+ 
++#ifdef PLATFORM_3DS
++    if (gMapHeader.events != NULL)
++    {
++        s16 left = gSaveBlock1Ptr->pos.x - 2 - WIDE_VIEW_X;
++        s16 right = gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2 + WIDE_VIEW_X;
++        s16 top = gSaveBlock1Ptr->pos.y - WIDE_VIEW_TOP;
++        s16 bottom = gSaveBlock1Ptr->pos.y + MAP_OFFSET_H + 2;
++        u8 pass;
++
++        objectCount = gMapHeader.events->objectEventCount;
++        // The GBA's window first, then the rest of the wide view.
++        for (pass = 0; pass < 2; pass++)
++        {
++            for (i = 0; i < objectCount; i++)
++            {
++                struct ObjectEventTemplate *template = &gSaveBlock1Ptr->objectEventTemplates[i];
++                s16 npcX = template->x + MAP_OFFSET;
++                s16 npcY = template->y + MAP_OFFSET;
++
++                if (!(top <= npcY && bottom >= npcY && left <= npcX && right >= npcX) || FlagGet(template->flagId))
++                    continue;
++                if (InGbaObjectWindow(npcX, npcY) != (pass == 0))
++                    continue;
++                if (pass == 0 && GetFirstInactiveObjectEventId() >= OBJECT_EVENTS_COUNT
++                 && GetObjectEventIdByLocalIdAndMap(template->localId, gSaveBlock1Ptr->location.mapNum,
++                                                    gSaveBlock1Ptr->location.mapGroup) >= OBJECT_EVENTS_COUNT
++                 && !EvictWideViewObject())
++                    continue;
++                TrySpawnObjectEventTemplate(template, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup, cameraX, cameraY);
++            }
++        }
++    }
++    return;
++#endif
+     if (gMapHeader.events != NULL)
+     {
+         s16 left = gSaveBlock1Ptr->pos.x - 2;
+@@ -1840,9 +1934,15 @@ void RemoveObjectEventsOutsideView(void)
+ 
+ static void RemoveObjectEventIfOutsideView(struct ObjectEvent *objectEvent)
+ {
++#ifdef PLATFORM_3DS
++    s16 left =   gSaveBlock1Ptr->pos.x - 2 - WIDE_VIEW_X;
++    s16 right =  gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2 + WIDE_VIEW_X;
++    s16 top =    gSaveBlock1Ptr->pos.y - WIDE_VIEW_TOP;
++#else
+     s16 left =   gSaveBlock1Ptr->pos.x - 2;
+     s16 right =  gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2;
+     s16 top =    gSaveBlock1Ptr->pos.y;
++#endif
+     s16 bottom = gSaveBlock1Ptr->pos.y + MAP_OFFSET_H + 2;
+ 
+     if (objectEvent->currentCoords.x >= left && objectEvent->currentCoords.x <= right
+@@ -8001,11 +8101,20 @@ static void CalcWhetherObjectIsOffscreen(struct ObjectEvent *objectEvent, struct
+     {
+         minX = -16;
+     }
++#ifdef PLATFORM_3DS
++    // The wide field: 80 pixels more each side, 40 above and below.
++    if ((s16)x >= (DISPLAY_WIDTH + 80 + 16) || (s16)x2 < minX - 80)
++    {
++        objectEvent->offScreen = TRUE;
++    }
++    if ((s16)y >= (DISPLAY_HEIGHT + 40 + 16) || (s16)y2 < -16 - 40)
++#else
+     if ((s16)x >= (DISPLAY_WIDTH + 16) || (s16)x2 < minX)
+     {
+         objectEvent->offScreen = TRUE;
+     }
+     if ((s16)y >= (DISPLAY_HEIGHT + 16) || (s16)y2 < -16)
++#endif
+     {
+         objectEvent->offScreen = TRUE;
+     }
+@@ -9204,10 +9313,17 @@ void UpdateObjectEventSpriteInvisibility(struct Sprite *sprite, bool8 invisible)
+     x2 = x - (sprite->centerToCornerVecX >> 1);
+     y2 = y - (sprite->centerToCornerVecY >> 1);
+ 
++#ifdef PLATFORM_3DS
++    if ((s16)x >= DISPLAY_WIDTH + 80 + 16 || x2 < -16 - 80)
++        sprite->invisible = TRUE;
++    if ((s16)y >= DISPLAY_HEIGHT + 40 + 16 || y2 < -16 - 40)
++        sprite->invisible = TRUE;
++#else
+     if ((s16)x >= DISPLAY_WIDTH + 16 || x2 < -16)
+         sprite->invisible = TRUE;
+     if ((s16)y >= DISPLAY_HEIGHT + 16 || y2 < -16)
+         sprite->invisible = TRUE;
++#endif
+ }
+ 
+ #define sInvisible     data[2]
+diff --git a/src/field_camera.c b/src/field_camera.c
+index 88f94bff08ef951523facf2b579fbc3d4d8455b2..fce5e5bef2bc3899ea13d809eab28b9a6fb9eb7e 100644
+--- a/src/field_camera.c
++++ b/src/field_camera.c
+@@ -12,7 +12,11 @@ EWRAM_DATA bool8 gBikeCameraAheadPanback = FALSE;
+ // Static type declarations
+ struct FieldCameraOffset
+ {
++#ifdef PLATFORM_3DS
++    u16 xPixelOffset; // 0-511: the 64-column ring's width
++#else
+     u8 xPixelOffset;
++#endif
+     u8 yPixelOffset;
+     u8 xTileOffset;
+     u8 yTileOffset;
+@@ -20,16 +24,43 @@ struct FieldCameraOffset
+ };
+ 
+ // static functions
++#ifndef PLATFORM_3DS
+ static void RedrawMapSliceNorth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
+ static void RedrawMapSliceSouth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
+ static void RedrawMapSliceEast(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
+ static void RedrawMapSliceWest(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
++#endif
+ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *a, s32 x, s32 y);
+ static void DrawWholeMapViewInternal(int x, int y, const struct MapLayout *mapLayout);
+ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16, int, int);
+ static void DrawMetatile(s32 a, const u16 *b, u16 c);
+ static void CameraPanningCB_PanAhead(void);
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The 3DS field is 400x240: the GBA's 240x160 picture in the middle and 80
++ * pixels of map either side, 40 above and below (3ds_frlg_game.c). The BG
++ * tilemaps are 64 columns wide (overworld.c) and hold a ring of 28 metatile
++ * columns, from 6 west of the camera's (pos.x) to 21 east of it: the picture
++ * reaches 5 west and 19 east at rest and one more while a step scrolls it.
++ * The 16 rows are the GBA's own (pos.y to pos.y + 15), which already reach
++ * 40 pixels above and below its picture.
++ */
++#define RING_W 64
++#define RING_WEST 6
++#define RING_EAST 21
++u32 CtrFieldmap_DrawnMetatileAt(s32 x, s32 y);
++u8 CtrFieldmap_LayerTypeOf(u32 metatileId);
++
++// A tile of the ring, as a 64x32 map lays them out: two 32x32 blocks.
++static u32 RingOffset(int tx, int ty)
++{
++    tx &= RING_W - 1;
++    ty &= 31;
++    return (tx >> 5) * 0x400 + ty * 32 + (tx & 31);
++}
++#endif
++
+ // IWRAM bss vars
+ static struct FieldCameraOffset sFieldCameraOffset;
+ static s16 sHorizontalCameraPan;
+@@ -54,14 +85,22 @@ static void move_tilemap_camera_to_upper_left_corner_(struct FieldCameraOffset *
+ static void tilemap_move_something(struct FieldCameraOffset *cameraOffset, u32 b, u32 c)
+ {
+     cameraOffset->xTileOffset += b;
++#ifdef PLATFORM_3DS
++    cameraOffset->xTileOffset %= RING_W;
++#else
+     cameraOffset->xTileOffset %= 32;
++#endif
+     cameraOffset->yTileOffset += c;
+     cameraOffset->yTileOffset %= 32;
+ }
+ 
+ static void coords8_add(struct FieldCameraOffset *cameraOffset, u32 b, u32 c)
+ {
++#ifdef PLATFORM_3DS
++    cameraOffset->xPixelOffset = (cameraOffset->xPixelOffset + b) & 0x1FF;
++#else
+     cameraOffset->xPixelOffset += b;
++#endif
+     cameraOffset->yPixelOffset += c;
+ }
+ 
+@@ -96,6 +135,51 @@ void DrawWholeMapView(void)
+    // sFieldCameraOffset.copyBGToVRAM = TRUE;
+ }
+ 
++#ifdef PLATFORM_3DS
++static void DrawWholeMapViewInternal(int x, int y, const struct MapLayout *mapLayout)
++{
++    int i, j;
++
++    for (i = 0; i < 32; i += 2)
++        for (j = -2 * RING_WEST; j <= 2 * RING_EAST; j += 2)
++            DrawMetatileAt(mapLayout, RingOffset(sFieldCameraOffset.xTileOffset + j, sFieldCameraOffset.yTileOffset + i),
++                           x + j / 2, y + i / 2);
++}
++
++// The column x or the row y of the map, into its place in the ring.
++static void RedrawRingColumn(int x)
++{
++    int i, j = (x - gSaveBlock1Ptr->pos.x) * 2;
++
++    for (i = 0; i < 32; i += 2)
++        DrawMetatileAt(gMapHeader.mapLayout, RingOffset(sFieldCameraOffset.xTileOffset + j, sFieldCameraOffset.yTileOffset + i),
++                       x, gSaveBlock1Ptr->pos.y + i / 2);
++}
++
++static void RedrawRingRow(int y)
++{
++    int j, i = (y - gSaveBlock1Ptr->pos.y) * 2;
++
++    for (j = -2 * RING_WEST; j <= 2 * RING_EAST; j += 2)
++        DrawMetatileAt(gMapHeader.mapLayout, RingOffset(sFieldCameraOffset.xTileOffset + j, sFieldCameraOffset.yTileOffset + i),
++                       gSaveBlock1Ptr->pos.x + j / 2, y);
++}
++
++static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffset, int x, int y)
++{
++    // The camera has moved a metatile: the column or row coming into the
++    // ring takes the slot of the one going out.
++    if (x > 0)
++        RedrawRingColumn(gSaveBlock1Ptr->pos.x + RING_EAST);
++    if (x < 0)
++        RedrawRingColumn(gSaveBlock1Ptr->pos.x - RING_WEST);
++    if (y > 0)
++        RedrawRingRow(gSaveBlock1Ptr->pos.y + 14);
++    if (y < 0)
++        RedrawRingRow(gSaveBlock1Ptr->pos.y);
++    cameraOffset->copyBGToVRAM = TRUE;
++}
++#else
+ static void DrawWholeMapViewInternal(int x, int y, const struct MapLayout *mapLayout)
+ {
+     u8 i;
+@@ -133,7 +217,9 @@ static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffse
+         RedrawMapSliceSouth(cameraOffset, mapLayout);
+     cameraOffset->copyBGToVRAM = TRUE;
+ }
++#endif
+ 
++#ifndef PLATFORM_3DS
+ static void RedrawMapSliceNorth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout)
+ {
+     u8 i;
+@@ -199,6 +285,7 @@ static void RedrawMapSliceWest(struct FieldCameraOffset *cameraOffset, const str
+         DrawMetatileAt(mapLayout, temp * 32 + r5, gSaveBlock1Ptr->pos.x + 14, gSaveBlock1Ptr->pos.y + i / 2);
+     }
+ }
++#endif
+ 
+ void CurrentMapDrawMetatileAt(int x, int y)
+ {
+@@ -224,7 +311,11 @@ void DrawDoorMetatileAt(int x, int y, const u16 *tiles)
+ 
+ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x, int y)
+ {
++#ifdef PLATFORM_3DS
++    u16 metatileId = CtrFieldmap_DrawnMetatileAt(x, y);
++#else
+     u16 metatileId = MapGridGetMetatileIdAt(x, y);
++#endif
+     const u16 *metatiles;
+ 
+     if (metatileId > NUM_METATILES_TOTAL)
+@@ -236,7 +327,12 @@ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x,
+         metatiles = mapLayout->secondaryTileset->metatiles;
+         metatileId -= NUM_METATILES_IN_PRIMARY;
+     }
++#ifdef PLATFORM_3DS
++    DrawMetatile(CtrFieldmap_LayerTypeOf(metatileId + (metatiles == mapLayout->primaryTileset->metatiles ? 0 : NUM_METATILES_IN_PRIMARY)),
++                 metatiles + metatileId * NUM_TILES_PER_METATILE, offset);
++#else
+     DrawMetatile(MapGridGetMetatileLayerTypeAt(x, y), metatiles + metatileId * NUM_TILES_PER_METATILE, offset);
++#endif
+ }
+ 
+ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
+@@ -308,6 +404,13 @@ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
+ 
+ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *cameraOffset, s32 x, s32 y)
+ {
++#ifdef PLATFORM_3DS
++    x = (x - gSaveBlock1Ptr->pos.x) * 2;
++    y = (y - gSaveBlock1Ptr->pos.y) * 2;
++    if (x < -2 * RING_WEST || x > 2 * RING_EAST || y < 0 || y >= 32)
++        return -1;
++    return RingOffset(cameraOffset->xTileOffset + x, cameraOffset->yTileOffset + y);
++#endif
+     x -= gSaveBlock1Ptr->pos.x;
+     x *= 2;
+     if (x >= 32 || x < 0)
 diff --git a/src/field_control_avatar.c b/src/field_control_avatar.c
 index b1b6465941133b927505be92d189a7c283e4722f..eee5866837d9776f44940c67b849cb49f26a0c51 100644
 --- a/src/field_control_avatar.c
@@ -1268,6 +1625,70 @@ index ef086dda3a6bf2d175861d6a7be1831790208ecb..ec4205fce6e6ed5aebf32a6ffa5e548e
      }
      return FALSE;
  }
+diff --git a/src/fieldmap.c b/src/fieldmap.c
+index 41567772299000ba5855419e5c39ad9373a34c20..ef49e9ced3a87ec1cc8ce73a787603365c8227a1 100644
+--- a/src/fieldmap.c
++++ b/src/fieldmap.c
+@@ -374,6 +374,59 @@ u32 MapGridGetMetatileIdAt(s32 x, s32 y)
+     return block & MAPGRID_METATILE_ID_MASK;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The metatile the 3DS's wide field view draws at (x, y). Past the backup
++// map's margins (MAP_OFFSET metatiles round the map, connections included)
++// the GBA's view never reaches and every cell reads as the border; the wide
++// view does, and there it shows the maps joined to this one as they lie,
++// drawn as the GBA draws their strip inside the margins: with the current
++// map's tilesets. Visual only: collisions and behaviours are the GBA's.
++u32 CtrFieldmap_DrawnMetatileAt(s32 x, s32 y)
++{
++    const struct MapConnections *connections = gMapHeader.connections;
++    s32 i;
++
++    if (AreCoordsWithinMapGridBounds(x, y) || connections == NULL || gMapHeader.mapLayout == NULL)
++        return MapGridGetMetatileIdAt(x, y);
++    for (i = 0; i < connections->count; i++)
++    {
++        const struct MapConnection *connection = &connections->connections[i];
++        const struct MapHeader *map = GetMapHeaderFromConnection(connection);
++        s32 offset = (s32)connection->offset, ox, oy, cw, ch;
++
++        if (map == NULL || map->mapLayout == NULL || map->mapLayout->map == NULL)
++            continue;
++        cw = map->mapLayout->width;
++        ch = map->mapLayout->height;
++        switch (connection->direction)
++        {
++        case CONNECTION_NORTH:
++            ox = offset + MAP_OFFSET, oy = MAP_OFFSET - ch;
++            break;
++        case CONNECTION_SOUTH:
++            ox = offset + MAP_OFFSET, oy = gMapHeader.mapLayout->height + MAP_OFFSET;
++            break;
++        case CONNECTION_WEST:
++            ox = MAP_OFFSET - cw, oy = offset + MAP_OFFSET;
++            break;
++        case CONNECTION_EAST:
++            ox = gMapHeader.mapLayout->width + MAP_OFFSET, oy = offset + MAP_OFFSET;
++            break;
++        default:
++            continue;
++        }
++        if (x >= ox && x < ox + cw && y >= oy && y < oy + ch)
++            return map->mapLayout->map[(y - oy) * cw + (x - ox)] & MAPGRID_METATILE_ID_MASK;
++    }
++    return MapGridGetMetatileIdAt(x, y);
++}
++
++u8 CtrFieldmap_LayerTypeOf(u32 metatileId)
++{
++    return GetAttributeByMetatileIdAndMapLayout(gMapHeader.mapLayout, metatileId, METATILE_ATTRIBUTE_LAYER_TYPE);
++}
++#endif
++
+ u32 ExtractMetatileAttribute(u32 attributes, u8 attributeType)
+ {
+     if (attributeType >= METATILE_ATTRIBUTE_COUNT) // Check for METATILE_ATTRIBUTES_ALL
 diff --git a/src/intro.c b/src/intro.c
 index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f984daa19 100644
 --- a/src/intro.c
@@ -2091,7 +2512,7 @@ index 77dd3db45486e6ab52c11222eb592ee7d52ae7dd..81ee7d5e9f2ce78548a80c14324ab854
  {
      gPlttBufferUnfaded[0] = RGB_BLACK;
 diff --git a/src/overworld.c b/src/overworld.c
-index 339014da46ae8543143edc99ab72bf7496203a0d..157ec887a44f3cccc8cf7f510b001038980f4b64 100644
+index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbda63b0c23 100644
 --- a/src/overworld.c
 +++ b/src/overworld.c
 @@ -439,6 +439,10 @@ static void LoadSaveblockObjEventScripts(void)
@@ -2120,6 +2541,96 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..157ec887a44f3cccc8cf7f510b001038
      const struct MapConnection *connection = gMapHeader.connections->connections;
  
      if (connection == NULL)
+@@ -1308,24 +1318,42 @@ static const struct BgTemplate sOverworldBgTemplates[] = {
+     }, {
+         .bg = 1,
+         .charBaseIndex = 0,
++#ifdef PLATFORM_3DS
++        // 64 columns: the wide field's ring (field_camera.c)
++        .mapBaseIndex = 25,
++        .screenSize = 1,
++#else
+         .mapBaseIndex = 29,
+         .screenSize = 0,
++#endif
+         .paletteMode = 0,
+         .priority = 1,
+         .baseTile = 0x000
+     }, {
+         .bg = 2,
+         .charBaseIndex = 0,
++#ifdef PLATFORM_3DS
++        // 64 columns: the wide field's ring (field_camera.c)
++        .mapBaseIndex = 27,
++        .screenSize = 1,
++#else
+         .mapBaseIndex = 28,
+         .screenSize = 0,
++#endif
+         .paletteMode = 0,
+         .priority = 2,
+         .baseTile = 0x000
+     }, {
+         .bg = 3,
+         .charBaseIndex = 0,
++#ifdef PLATFORM_3DS
++        // 64 columns: the wide field's ring (field_camera.c)
++        .mapBaseIndex = 29,
++        .screenSize = 1,
++#else
+         .mapBaseIndex = 30,
+         .screenSize = 0,
++#endif
+         .paletteMode = 0,
+         .priority = 3,
+         .baseTile = 0x000
+@@ -1341,9 +1369,15 @@ static void InitOverworldBgs(void)
+     SetBgAttribute(1, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(2, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(3, BG_ATTR_MOSAIC, TRUE);
++#ifdef PLATFORM_3DS
++    gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE * 2);
++#else
+     gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE);
++#endif
+     SetBgTilemapBuffer(1, gBGTilemapBuffers2);
+     SetBgTilemapBuffer(2, gBGTilemapBuffers1);
+     SetBgTilemapBuffer(3, gBGTilemapBuffers3);
+@@ -1359,9 +1393,15 @@ static void InitOverworldBgs_NoResetHeap(void)
+     SetBgAttribute(1, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(2, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(3, BG_ATTR_MOSAIC, TRUE);
++#ifdef PLATFORM_3DS
++    gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE * 2);
++#else
+     gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE);
++#endif
+     SetBgTilemapBuffer(1, gBGTilemapBuffers2);
+     SetBgTilemapBuffer(2, gBGTilemapBuffers1);
+     SetBgTilemapBuffer(3, gBGTilemapBuffers3);
+@@ -1446,6 +1486,14 @@ static void DoCB1_Overworld_QuestLogPlayback(void)
+     FieldClearPlayerInput(&gQuestLogFieldInput);
+ }
+ 
++#ifdef PLATFORM_3DS
++// The 3DS shows the field across its whole top screen while it is on.
++bool8 CtrOverworld_FieldShown(void)
++{
++    return gMain.callback2 == CB2_Overworld;
++}
++#endif
++
+ void CB1_Overworld(void)
+ {
+     if (gMain.callback2 == CB2_Overworld)
 diff --git a/src/party_menu.c b/src/party_menu.c
 index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ece82cfc30 100644
 --- a/src/party_menu.c
@@ -6948,18 +7459,23 @@ index 97b695ee2f6fca80a3b78f52f6a444f696fe5814..1e5bd10e52c32cc6e28ea2f6d85efe2a
  }
  
 diff --git a/src/sprite.c b/src/sprite.c
-index d0198d53004775c8664dcccf57833e178833776e..b0b07c4de4ae8c6b9142b0674f9aba83e9796b10 100644
+index d0198d53004775c8664dcccf57833e178833776e..bb4114111d1208c6000970120e26292dd31cf635 100644
 --- a/src/sprite.c
 +++ b/src/sprite.c
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,12 @@
  #include "global.h"
 +#ifdef PLATFORM_3DS
 +#include "battle_interface.h"
++// 3ds_video.c: each OAM entry's whole y, which its 8 bits cannot hold on
++// the 3DS's 240-line wide field (a sprite 40 lines below the GBA screen and
++// one 216 above it are the same entry otherwise).
++void CtrVideo_ClearOamAnchors(void);
++void CtrVideo_SetOamAnchor(unsigned first, unsigned end, int y);
 +#endif
  #include "gflib.h"
  
  #define MAX_SPRITE_COPY_REQUESTS 64
-@@ -419,6 +422,11 @@ void SortSprites(void)
+@@ -419,6 +427,11 @@ void SortSprites(void)
              // Although this doesn't result in a bug in the ROM,
              // the behavior is undefined.
              j--;
@@ -6971,7 +7487,13 @@ index d0198d53004775c8664dcccf57833e178833776e..b0b07c4de4ae8c6b9142b0674f9aba83
  
              sprite1 = &gSprites[gSpriteOrder[j - 1]];
              sprite2 = &gSprites[gSpriteOrder[j]];
-@@ -479,6 +487,14 @@ void AddSpritesToOamBuffer(void)
+@@ -476,17 +489,43 @@ void AddSpritesToOamBuffer(void)
+     int i = 0;
+     u8 oamIndex = 0;
+ 
++#ifdef PLATFORM_3DS
++    CtrVideo_ClearOamAnchors();
++#endif
      while (i < MAX_SPRITES)
      {
          struct Sprite *sprite = &gSprites[gSpriteOrder[i]];
@@ -6982,11 +7504,44 @@ index d0198d53004775c8664dcccf57833e178833776e..b0b07c4de4ae8c6b9142b0674f9aba83
 +            i++;
 +            continue;
 +        }
-+#endif
++        if (sprite->inUse && !sprite->invisible)
++        {
++            u8 first = oamIndex;
++            bool8 full = AddSpriteToOamBuffer(sprite, &oamIndex);
++
++            CtrVideo_SetOamAnchor(first, oamIndex, sprite->y + sprite->y2 + sprite->centerToCornerVecY
++                                  + (sprite->coordOffsetEnabled ? gSpriteCoordOffsetY : 0));
++            if (full)
++                return;
++        }
++#else
          if (sprite->inUse && !sprite->invisible && AddSpriteToOamBuffer(sprite, &oamIndex))
              return;
++#endif
          i++;
-@@ -868,12 +884,22 @@ void ResetAllSprites(void)
+     }
+ 
+     while (oamIndex < gOamLimit)
+     {
+         gMain.oamBuffer[oamIndex] = gDummyOamData;
++#ifdef PLATFORM_3DS
++        // Hidden outright: the 3DS's wide field shows (304, 160).
++        gMain.oamBuffer[oamIndex].affineMode = ST_OAM_AFFINE_ERASE;
++#endif
+         oamIndex++;
+     }
+ }
+@@ -630,6 +669,9 @@ void ResetOamRange(u8 a, u8 b)
+     {
+         struct OamData *oamBuffer = gMain.oamBuffer;
+         oamBuffer[i] = *(struct OamData *)&gDummyOamData;
++#ifdef PLATFORM_3DS
++        oamBuffer[i].affineMode = ST_OAM_AFFINE_ERASE;
++#endif
+     }
+ }
+ 
+@@ -868,12 +910,22 @@ void ResetAllSprites(void)
  
  void FreeSpriteTiles(struct Sprite *sprite)
  {
@@ -7009,7 +7564,7 @@ index d0198d53004775c8664dcccf57833e178833776e..b0b07c4de4ae8c6b9142b0674f9aba83
      FreeSpritePaletteByTag(sprite->template->paletteTag);
  }
  
-@@ -888,6 +914,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
+@@ -888,6 +940,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
  
  void DestroySpriteAndFreeResources(struct Sprite *sprite)
  {

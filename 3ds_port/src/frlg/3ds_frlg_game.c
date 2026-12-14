@@ -25,7 +25,9 @@
 #include "sound_mixer.h"
 #include "m4a.h"
 #include "scanline_effect.h"
+#include "field_weather.h"
 #include "constants/map_types.h"
+#include "constants/weather.h"
 #include "port_platform.h"
 #include "port_log.h"
 #include "port_prof.h"
@@ -37,6 +39,8 @@
 #include "3ds_bottom.h"
 
 #include <stdio.h>
+
+bool8 CtrOverworld_FieldShown(void);
 #include <string.h>
 
 void AgbMain(void);
@@ -176,6 +180,46 @@ static void CaptureLineScroll(void)
                            effect->dmaSrcBuffers[effect->srcBuffer ^ 1], DISPLAY_HEIGHT);
 }
 
+/* A window that takes in the whole GBA screen, or none of it. */
+static bool WindowCovers(u16 h, u16 v)
+{
+    return (h >> 8) == 0 && (h & 0xff) >= DISPLAY_WIDTH && (v >> 8) == 0 && (v & 0xff) >= DISPLAY_HEIGHT;
+}
+
+static bool WindowEmpty(u16 h, u16 v)
+{
+    return (h >> 8) >= DISPLAY_WIDTH || (v >> 8) >= DISPLAY_HEIGHT;
+}
+
+/*
+ * The field as the 3DS widens it (field_camera.c keeps its tilemaps filled
+ * 80 pixels past either side of the GBA screen and 40 above and below): only
+ * the plain field. FireRed keeps window 0 on over the whole screen there,
+ * which counts as none; any other window (Flash, the quest log's bars, the
+ * transitions), a scanline effect or weather drawn for the GBA screen keeps
+ * the GBA picture, magnified.
+ */
+static bool WideField(void)
+{
+    u16 display = GetGpuReg(REG_OFFSET_DISPCNT);
+    u8 weather;
+
+    if (!CtrOverworld_FieldShown() || gMapHeader.mapLayout == NULL) return false;
+    if (display & DISPCNT_OBJWIN_ON) return false;
+    if ((display & DISPCNT_WIN0_ON)
+        && (!WindowCovers(GetGpuReg(REG_OFFSET_WIN0H), GetGpuReg(REG_OFFSET_WIN0V))
+            || (GetGpuReg(REG_OFFSET_WININ) & 0x1f) != 0x1f))
+        return false;
+    if ((display & DISPCNT_WIN1_ON)
+        && !WindowEmpty(GetGpuReg(REG_OFFSET_WIN1H), GetGpuReg(REG_OFFSET_WIN1V)))
+        return false;
+    if ((display & DISPCNT_WIN1_ON) && !(display & DISPCNT_WIN0_ON)) return false;
+    if (gScanlineEffect.state != 0) return false;
+    weather = gWeatherPtr->currWeather;
+    return weather == WEATHER_NONE || weather == WEATHER_SUNNY || weather == WEATHER_SUNNY_CLOUDS
+        || weather == WEATHER_SHADE;
+}
+
 void CtrGame_VBlank(void)
 {
     CtrEmu_BeginVBlank();
@@ -184,10 +228,16 @@ void CtrGame_VBlank(void)
     if (REG_IME && (REG_IE & INTR_FLAG_VBLANK) && gIntrTable[INTR_INDEX_VBLANK])
         gIntrTable[INTR_INDEX_VBLANK]();
     CtrEmu_EndVBlank();
-    /* Every screen is a GBA stage, magnified to the top screen. */
-    CtrVideo_SetStage(true);
-    CtrVideo_SetStageZoomed(true);
+    /* Every screen is a GBA stage: the plain field 1:1 across the whole top
+     * screen, anything else magnified to it. */
     CaptureLineScroll();
+    {
+        bool wide = WideField();
+
+        CtrVideo_SetStage(true);
+        CtrVideo_SetStageWide(wide);
+        CtrVideo_SetStageZoomed(!wide);
+    }
     CheckAudioRate();
     ++sFrames;
 }
