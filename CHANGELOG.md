@@ -19,6 +19,9 @@
   POKéMON along the bottom, in yellow, blue and green, on a dark backdrop.
   FIGHT turns them into four glossy move buttons in their type's colour,
   with the type and PP, and a CANCEL bar.
+- The rest of the touch screen has the same look: the party cards, the
+  menu buttons (each in its own colour), the header, the map, SKIP and the
+  naming keyboard, on the same dark backdrop.
 - SKIP: a button under the text that runs through the whole conversation,
   stopping at any question.
 - Skippable text: A or B, or a tap on the touch screen, prints the rest of a

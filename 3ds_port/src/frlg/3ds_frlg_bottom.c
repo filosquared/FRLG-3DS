@@ -87,9 +87,6 @@ enum
 
 #define C565(r, g, b) (u16)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3))
 
-#define C_BG_TOP      C565(0x30, 0x58, 0x90)
-#define C_BG_BOTTOM   C565(0x18, 0x30, 0x58)
-#define C_BG_STRIPE   C565(0x38, 0x64, 0xA0)
 #define C_HEADER      C565(0x10, 0x20, 0x40)
 #define C_HEADER_LINE C565(0x68, 0x98, 0xD8)
 #define C_CARD        C565(0xF8, 0xF8, 0xF0)
@@ -129,12 +126,14 @@ enum
 #define C_RING_GLOW    C565(0x90, 0xD8, 0xF8)
 #define C_BLACK        C565(0x00, 0x00, 0x00)
 #define C_MSG_RIM      C565(0xD8, 0xE4, 0xF0)
+#define C_CARD_RIM     C565(0x1C, 0x24, 0x30)
+#define C_SAVE         C565(0x28, 0xA0, 0x98)
+#define C_KEY          C565(0x58, 0x68, 0x80)
+#define C_KEY_FN       C565(0x38, 0x48, 0x60)
 
 /* ── Canvas ────────────────────────────────────────────────────────────── */
 
 static u16 sCanvas[W * H] __attribute__((aligned(32)));
-static u16 sBackdrop[W * H] __attribute__((aligned(32)));
-static bool8 sBackdropReady;
 
 static inline void Put(int x, int y, u16 c)
 {
@@ -180,24 +179,6 @@ static u16 Mix(u16 a, u16 b, int t, int n)
     int g = (((a >> 5) & 63) * (n - t) + ((b >> 5) & 63) * t) / n;
     int bl = ((a & 31) * (n - t) + (b & 31) * t) / n;
     return (u16)((r << 11) | (g << 5) | bl);
-}
-
-/* The panel's backdrop: a vertical gradient with faint diagonal stripes, as
- * the game's menus have. Made once. */
-static void BuildBackdrop(void)
-{
-    for (int x = 0; x < W; ++x)
-    {
-        for (int y = 0; y < H; ++y)
-        {
-            u16 c = Mix(C_BG_TOP, C_BG_BOTTOM, y, H);
-
-            if (((x + y) & 15) < 3)
-                c = Mix(c, C_BG_STRIPE, 1, 2);
-            sBackdrop[x * H + (H - 1 - y)] = c;
-        }
-    }
-    sBackdropReady = TRUE;
 }
 
 /* ── Text: the game's own glyphs ───────────────────────────────────────── */
@@ -346,6 +327,224 @@ static const u8 *Ascii(const char *s, u8 *buf, int size)
     buf[n] = EOS;
     return buf;
 }
+
+#define BATTLE_RADIUS 10
+
+/* ── Shapes and labels: smooth rounded boxes, glossy buttons and outlined
+ * text, after Black 2 and White 2. ── */
+
+static inline u16 Get(int x, int y)
+{
+    return sCanvas[x * H + (H - 1 - y)];
+}
+
+/* Coverage, in sixteenths, of pixel (px, py) by a rounded box of radius r
+ * whose corner circle is centred at (cx, cy) in quarter pixels: 4x4
+ * samples. */
+static int CornerCover(int px, int py, int cx, int cy, int r4)
+{
+    int n = 0;
+
+    for (int sy = 0; sy < 4; ++sy)
+        for (int sx = 0; sx < 4; ++sx)
+        {
+            int dx = px * 4 + sx * 1 + 0 - cx, dy = py * 4 + sy - cy;
+
+            /* sample centres are at +0.5 quarter: compare doubled */
+            dx = dx * 2 + 1, dy = dy * 2 + 1;
+            if (dx * dx + dy * dy <= r4 * r4 * 4)
+                ++n;
+        }
+    return n;
+}
+
+/* A rounded box with smooth corners, its rows shaded from top to mid to
+ * bottom (a step at mid when topMid and midBottom differ), laid over the
+ * canvas with alpha 0..16. */
+static void SoftBox(int x, int y, int w, int h, int r, u16 top, u16 topMid, u16 midBottom, u16 bottom, int alpha)
+{
+    int half = h / 2;
+
+    if (w <= 0 || h <= 0)
+        return;
+    if (r * 2 > h) r = h / 2;
+    if (r * 2 > w) r = w / 2;
+    for (int i = 0; i < h; ++i)
+    {
+        int py = y + i;
+        u16 c = i < half ? Mix(top, topMid, i, half > 1 ? half - 1 : 1)
+                         : Mix(midBottom, bottom, i - half, h - half > 1 ? h - half - 1 : 1);
+        bool8 corner = i < r || i >= h - r;
+
+        if ((unsigned)py >= H)
+            continue;
+        for (int j = 0; j < w; ++j)
+        {
+            int px = x + j, cov = 16;
+
+            if ((unsigned)px >= W)
+                continue;
+            if (corner && (j < r || j >= w - r))
+            {
+                int cx = (j < r ? x + r : x + w - r) * 4;
+                int cy = (i < r ? y + r : y + h - r) * 4;
+
+                cov = CornerCover(px, py, cx, cy, r * 4);
+                if (!cov)
+                    continue;
+            }
+            else if (alpha >= 16)
+            {
+                /* the straight part: a run of the same colour */
+                int k = j + 1, end = corner ? w - r : w;
+
+                while (k < end && x + k < W)
+                    ++k;
+                if (alpha >= 16)
+                {
+                    FillRect(px, py, k - j, 1, c);
+                    j = k - 1;
+                    continue;
+                }
+            }
+            cov = cov * alpha / 16;
+            Put(px, py, cov >= 16 ? c : Mix(Get(px, py), c, cov, 16));
+        }
+    }
+}
+
+static void FlatBox(int x, int y, int w, int h, int r, u16 c, int alpha)
+{
+    SoftBox(x, y, w, h, r, c, c, c, c, alpha);
+}
+
+/* A battle button after Black 2 and White 2: a soft shadow under it, a dark
+ * rim, a light rim inside that, and a glossy face: light over the top half,
+ * a step to the colour, darker towards the bottom. Dimmed when it can't be
+ * pressed; sunk when pressed. The game's cursor: a white halo around it. */
+static void BattleButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down, bool8 ring)
+{
+    int r = BATTLE_RADIUS;
+    u16 c = on ? colour : Mix(colour, C_BATTLE_BOTTOM, 5, 8);
+
+    if (down)
+        y += 2;
+    else
+        FlatBox(x + 1, y + 3, w, h, r, C_BLACK, 7);
+    if (ring)
+    {
+        FlatBox(x - 4, y - 4, w + 8, h + 8, r + 4, C_RING_GLOW, 16);
+        FlatBox(x - 2, y - 2, w + 4, h + 4, r + 2, C_WHITE, 16);
+    }
+    FlatBox(x, y, w, h, r, Mix(c, C_BLACK, 3, 5), 16);
+    FlatBox(x + 1, y + 1, w - 2, h - 2, r - 1, Mix(c, C_WHITE, on ? 3 : 1, 5), 16);
+    if (down)
+        c = Mix(c, C_BLACK, 1, 5);
+    SoftBox(x + 3, y + 3, w - 6, h - 6, r - 3, Mix(c, C_WHITE, 2, 5), Mix(c, C_WHITE, 1, 5), c,
+            Mix(c, C_BLACK, 2, 7), 16);
+}
+
+/* Text after Black 2 and White 2's: white, with a dark outline and a shadow
+ * under it, at 1 or 2 times the game's glyphs. Centred on cx. */
+static void DrawLabel(const Font *font, const u8 *str, int cx, int y, int scale, u16 fg, u16 outline)
+{
+    int x0 = cx - StrWidth(font, str) * scale / 2;
+
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        const u8 *p = str;
+        int x = x0;
+
+        for (u16 g; (g = NextGlyph(&p)) != 0xFFFF;)
+        {
+            int width = font->widths[g], draw = width > 16 ? 16 : width;
+
+            for (int row = 0; row < font->height; ++row)
+                for (int half = 0; half < 2 && half * 8 < draw; ++half)
+                {
+                    u16 bits = GlyphBits(font, g, row, half);
+
+                    for (int k = 0; bits && k < 8 && half * 8 + k < draw; ++k)
+                    {
+                        u8 byte = k < 4 ? bits >> 8 : bits & 0xFF;
+                        int px = x + (half * 8 + k) * scale, py = y + row * scale;
+
+                        if (((byte >> (6 - 2 * (k & 3))) & 3) != 1)
+                            continue;
+                        if (pass == 0)
+                            FillRect(px - (scale > 2 ? 2 : 1), py - (scale > 2 ? 2 : 1), scale + (scale > 2 ? 4 : 2),
+                                     scale + (scale > 2 ? 5 : scale > 1 ? 3 : 2), outline);
+                        else
+                            FillRect(px, py, scale, scale, fg);
+                    }
+                }
+            x += width * scale;
+        }
+    }
+}
+
+/* A card's frame: a shadow, a dark rim and a face shaded top to bottom. */
+static void CardFace(int x, int y, int w, int h, u16 top, u16 bottom)
+{
+    FlatBox(x + 1, y + 2, w, h, 7, C_BLACK, 6);
+    FlatBox(x, y, w, h, 7, C_CARD_RIM, 16);
+    SoftBox(x + 1, y + 1, w - 2, h - 2, 6, top, Mix(top, bottom, 1, 3), Mix(top, bottom, 1, 2), bottom, 16);
+    FillRect(x + 7, y + 2, w - 14, 1, Mix(top, C_WHITE, 1, 2));
+}
+
+/* A glossy button with a big outlined label, or a smaller one if it
+ * doesn't fit. */
+static void LabelButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down, const u8 *label)
+{
+    u16 fg = on ? C_WHITE : Mix(C_WHITE, C_BATTLE_BOTTOM, 1, 2);
+    u16 outline = Mix(on ? colour : Mix(colour, C_BATTLE_BOTTOM, 5, 8), C_BLACK, 5, 8);
+    int dy = down ? 2 : 0;
+
+    BattleButton(x, y, w, h, colour, on, down, FALSE);
+    if (h >= 34 && StrWidth(&sSmall, label) * 2 <= w - 24)
+        DrawLabel(&sSmall, label, x + w / 2, y + (h - 24) / 2 + dy, 2, fg, outline);
+    else
+        DrawLabel(&sNormal, label, x + w / 2, y + (h - 14) / 2 + dy, 1, fg, outline);
+}
+
+/* The battle's backdrop, made once: dark slate, lighter at the top, fine
+ * lines across, and a large faint Poké Ball behind the buttons. */
+static u16 sBattleBack[W * H] __attribute__((aligned(32)));
+static bool8 sBattleBackReady;
+
+static void BuildBattleBackdrop(void)
+{
+    const int bx = W / 2, by = 140, R = 118;
+
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x)
+        {
+            u16 c = Mix(C_BATTLE_TOP, C_BATTLE_BOTTOM, y, H - 1);
+            int dx = x - bx, dy = y - by, d2 = dx * dx + dy * dy;
+            int edge = (x < 24 ? 24 - x : x >= W - 24 ? x - (W - 25) : 0);
+
+            if ((y & 1) == 0)
+                c = Mix(c, C_BATTLE_LINE, 1, 5);
+            /* the ball: its rim, the band across and the button's ring */
+            if ((d2 <= R * R && d2 >= (R - 7) * (R - 7)) || (d2 <= R * R && dy >= -4 && dy <= 3 && (dx < -26 || dx > 26))
+                || (d2 <= 27 * 27 && d2 >= 20 * 20))
+                c = Mix(c, C_BATTLE_BALL, 1, 2);
+            else if (d2 < (R - 7) * (R - 7) && dy < -4)
+                c = Mix(c, C_BATTLE_BALL, 1, 6);
+            if (edge)
+                c = Mix(c, C_BLACK, edge, 60);
+            sBattleBack[x * H + (H - 1 - y)] = c;
+        }
+    sBattleBackReady = TRUE;
+}
+
+static void DrawBattleBackdrop(void)
+{
+    if (!sBattleBackReady)
+        BuildBattleBackdrop();
+    memcpy(sCanvas, sBattleBack, sizeof(sCanvas));
+}
+
 
 /* ── What the screen shows ─────────────────────────────────────────────── */
 
@@ -813,7 +1012,7 @@ static void DrawKeyboard(const View *v)
     /* The title and the name so far, with a dash for each letter left */
     if (v->nameTitle != NULL)
         DrawStrCentred(&sSmall, v->nameTitle, W / 2, 2, C_WHITE, C_WHITE_SHADOW);
-    Panel(boxX, 17, boxW, 26, C_CARD_EDGE, C_CARD);
+    CardFace(boxX, 17, boxW, 26, C565(0xFF, 0xFF, 0xFF), C565(0xD0, 0xDA, 0xE4));
     for (int i = 0; i < v->nameMax; ++i)
     {
         int cx = boxX + 4 + i * 14 + 7;
@@ -826,7 +1025,7 @@ static void DrawKeyboard(const View *v)
         }
         else
         {
-            FillRect(cx - 5, 38, 10, 2, i == NameLength(v) ? C_HP_RED : C_CARD_SHADE);
+            FillRect(cx - 5, 37, 10, 2, i == NameLength(v) ? C_HP_RED : C565(0x98, 0xA8, 0xB8));
         }
     }
     for (int i = 0; i < sKeyCount; ++i)
@@ -834,15 +1033,12 @@ static void DrawKeyboard(const View *v)
         const Key *k = &sKeys[i];
         bool8 on = !(full && (k->code & KEY_CHAR || k->code == KEY_SPACE));
         bool8 down = on && v->keyDown == i;
-        u16 fill = !on ? C_BUTTON_OFF : down ? C_BUTTON_DOWN : k->code == KEY_OK ? C_HP_GREEN : C_BUTTON;
-        int lip = down ? 0 : 3;
+        u16 colour = k->code == KEY_OK ? C_POKEMON : k->code & KEY_CHAR ? C_KEY : C_KEY_FN;
+        u16 fg = on ? C_WHITE : Mix(C_WHITE, C_BATTLE_BOTTOM, 1, 2);
 
-        Panel(k->x, k->y, k->w, k->h, C_BUTTON_EDGE, fill);
-        if (lip)
-            FillRect(k->x + 2, k->y + k->h - 2 - lip, k->w - 4, lip, on ? C_BUTTON_LIP : Mix(C_BUTTON_OFF, 0, 1, 4));
-        DrawStrCentred(&sNormal, KeyLabel(k, v, buf, sizeof(buf)), k->x + k->w / 2,
-                       k->y + (k->h - 14) / 2 - (down ? 0 : 1),
-                       on ? C_TEXT : C_TEXT_OFF, on ? C_TEXT_SHADOW : Mix(C_BUTTON_OFF, C_TEXT_OFF, 1, 3));
+        BattleButton(k->x, k->y, k->w, k->h, colour, on, down, FALSE);
+        DrawLabel(&sNormal, KeyLabel(k, v, buf, sizeof(buf)), k->x + k->w / 2,
+                  k->y + (k->h - 14) / 2 - 1 + (down ? 2 : 0), 1, fg, Mix(colour, C_BLACK, 5, 8));
     }
 }
 
@@ -1018,7 +1214,6 @@ static const Rect sActionRects[4] = {
 #define BATTLE_MSG_Y 8
 #define BATTLE_MSG_W (W - 16)
 #define BATTLE_MSG_H 70
-#define BATTLE_RADIUS 10
 /* The moves, in the game's 2x2 order, and CANCEL under them. */
 #define MOVE_W 148
 #define MOVE_H 80
@@ -1134,52 +1329,61 @@ static void DrawCard(int i, const MonView *m, u8 frame, bool8 pressed)
 {
     int x = CARD_X(i), y = CARD_Y(i);
     u8 buf[16];
+    u16 top, bottom;
 
     if (m->species == SPECIES_NONE)
     {
-        Panel(x, y, CARD_W, CARD_H, C_EMPTY_EDGE, C_CARD_EMPTY);
+        FlatBox(x, y, CARD_W, CARD_H, 7, C_BATTLE_EDGE, 9);
+        FlatBox(x + 2, y + 2, CARD_W - 4, CARD_H - 4, 5, C_BATTLE_EMPTY, 9);
         return;
     }
-    Panel(x, y, CARD_W, CARD_H, C_CARD_EDGE,
-          pressed ? C_BUTTON_DOWN : (!m->isEgg && m->hp == 0) ? C_CARD_FAINT : C_CARD);
-    FillRect(x + 2, y + CARD_H - 4, CARD_W - 4, 2, C_CARD_SHADE);
-    DrawIcon(m, x + 1, y + 2, m->isEgg || m->hp == 0 ? 0 : frame);
-    DrawStr(&sNormal, m->name, x + 35, y + 3, C_TEXT, C_TEXT_SHADOW);
+    if (pressed)
+        top = C565(0xD8, 0xF0, 0xFF), bottom = C565(0x90, 0xC8, 0xF0);
+    else if (!m->isEgg && m->hp == 0)
+        top = C565(0xFF, 0xE8, 0xE4), bottom = C565(0xE8, 0xB0, 0xA8);
+    else
+        top = C565(0xFF, 0xFF, 0xFF), bottom = C565(0xC8, 0xD4, 0xE0);
+    CardFace(x, y, CARD_W, CARD_H, top, bottom);
+    /* the icon on a round plate */
+    FlatBox(x + 4, y + 4, 30, 30, 15, Mix(bottom, C_CARD_RIM, 1, 5), 16);
+    DrawIcon(m, x + 3, y + 2, m->isEgg || m->hp == 0 ? 0 : frame);
+    DrawStr(&sNormal, m->name, x + 38, y + 3, C_TEXT, C_TEXT_SHADOW);
     if (m->isEgg)
         return;
     /* Level, right of the name. */
     {
-        int right = x + CARD_W - 6 - NumberWidth(&sSmall, m->level);
+        int right = x + CARD_W - 7 - NumberWidth(&sSmall, m->level);
 
-        DrawNumber(&sSmall, m->level, x + CARD_W - 6, y + 4, C_TEXT, C_TEXT_SHADOW);
+        DrawNumber(&sSmall, m->level, x + CARD_W - 7, y + 4, C_TEXT, C_TEXT_SHADOW);
         DrawStrRight(&sSmall, Ascii("Lv", buf, sizeof(buf)), right, y + 4, C_TEXT, C_TEXT_SHADOW);
     }
     /* HP: the bar, with the status tag before it, and the numbers after. */
     {
-        int barX = x + 36, barW = 70, barY = y + 25;
+        int barX = x + 38, barW = 68, barY = y + 25;
         u16 tagColour;
         const char *tag = StatusTag(m, &tagColour);
 
         if (tag)
         {
-            Panel(barX - 1, barY - 4, 24, 12, tagColour, tagColour);
-            DrawStr(&sSmall, Ascii(tag, buf, sizeof(buf)), barX + 2, barY - 4, C_WHITE, Mix(tagColour, 0, 1, 2));
-            barX += 26;
-            barW -= 26;
+            FlatBox(barX - 1, barY - 4, 25, 13, 5, tagColour, 16);
+            DrawLabel(&sSmall, Ascii(tag, buf, sizeof(buf)), barX + 11, barY - 4, 1, C_WHITE, Mix(tagColour, C_BLACK, 1, 2));
+            barX += 27;
+            barW -= 27;
         }
-        FillRect(barX, barY, barW, 5, C_HP_BACK);
+        FlatBox(barX, barY - 1, barW, 7, 3, C_HP_BACK, 16);
         if (m->maxHP && m->hp)
         {
             int fill = (barW - 2) * m->hp / m->maxHP;
             u16 colour = m->hp * 2 > m->maxHP ? C_HP_GREEN : m->hp * 5 > m->maxHP ? C_HP_YELLOW : C_HP_RED;
 
-            if (fill < 1) fill = 1;
-            FillRect(barX + 1, barY + 1, fill, 3, colour);
+            if (fill < 2) fill = 2;
+            FlatBox(barX + 1, barY, fill, 5, 2, colour, 16);
+            FillRect(barX + 2, barY + 1, fill - 2, 1, Mix(colour, C_WHITE, 1, 2));
         }
         {
-            int right = x + CARD_W - 6 - NumberWidth(&sSmall, m->maxHP);
+            int right = x + CARD_W - 7 - NumberWidth(&sSmall, m->maxHP);
 
-            DrawNumber(&sSmall, m->maxHP, x + CARD_W - 6, y + 21, C_TEXT, C_TEXT_SHADOW);
+            DrawNumber(&sSmall, m->maxHP, x + CARD_W - 7, y + 21, C_TEXT, C_TEXT_SHADOW);
             DrawStrRight(&sSmall, Ascii("/", buf, sizeof(buf)), right, y + 21, C_TEXT, C_TEXT_SHADOW);
             right -= StrWidth(&sSmall, buf);
             DrawNumber(&sSmall, m->hp, right, y + 21, C_TEXT, C_TEXT_SHADOW);
@@ -1202,17 +1406,14 @@ static const u8 *ButtonLabel(u8 action, const View *v)
 
 static void DrawButton(u8 action, const View *v)
 {
-    int x = BUTTON_X(action), y = BUTTON_Y(action);
+    static const u16 colours[ACT_COUNT] = {
+        [ACT_POKEDEX] = C_FIGHT, [ACT_POKEMON] = C_POKEMON, [ACT_BAG] = C_BAG,
+        [ACT_PLAYER] = C_RUN, [ACT_SAVE] = C_SAVE, [ACT_OPTION] = C_CANCEL,
+    };
     bool8 on = (v->enabled >> action) & 1;
-    bool8 down = on && v->pressed == action;
-    u16 fill = !on ? C_BUTTON_OFF : down ? C_BUTTON_DOWN : C_BUTTON;
-    int lip = down ? 0 : 3;
 
-    Panel(x, y, BUTTON_W, BUTTON_H, C_BUTTON_EDGE, fill);
-    if (lip)
-        FillRect(x + 2, y + BUTTON_H - 2 - lip, BUTTON_W - 4, lip, on ? C_BUTTON_LIP : Mix(C_BUTTON_OFF, 0, 1, 4));
-    DrawStrCentred(&sNormal, ButtonLabel(action, v), x + BUTTON_W / 2, y + (BUTTON_H - 14) / 2 - (down ? 0 : 1),
-                   on ? C_TEXT : C_TEXT_OFF, on ? C_TEXT_SHADOW : Mix(C_BUTTON_OFF, C_TEXT_OFF, 1, 3));
+    LabelButton(BUTTON_X(action), BUTTON_Y(action), BUTTON_W, BUTTON_H, colours[action], on,
+                on && v->pressed == action, ButtonLabel(action, v));
 }
 
 static void DrawHeader(const View *v)
@@ -1220,18 +1421,20 @@ static void DrawHeader(const View *v)
     u8 name[32], buf[16];
     int x;
 
-    FillRect(0, 0, W, HEADER_H, C_HEADER);
-    FillRect(0, HEADER_H, W, 1, C_HEADER_LINE);
+    SoftBox(0, 0, W, HEADER_H, 0, C565(0x48, 0x56, 0x6C), C565(0x36, 0x42, 0x54), C565(0x26, 0x2E, 0x3C),
+            C565(0x1C, 0x22, 0x2C), 16);
+    FillRect(0, HEADER_H - 1, W, 1, C565(0x68, 0x80, 0x98));
+    FlatBox(0, HEADER_H, W, 2, 0, C_BLACK, 6);
     GetMapName(name, v->mapSec, 0);
     x = DrawStr(&sNormal, name, 8, 5, C_WHITE, C_WHITE_SHADOW);
     /* The name opens the map, outside a battle. */
     if (v->screen == SCREEN_FIELD || v->screen == SCREEN_MAP)
     {
-        u16 fill = v->screen == SCREEN_MAP ? C_HEADER_LINE : C_HEADER;
+        bool8 open = v->screen == SCREEN_MAP;
 
-        Panel(x + 6, 5, 28, 14, C_HEADER_LINE, fill);
-        DrawStrCentred(&sSmall, Ascii("MAP", buf, sizeof(buf)), x + 20, 5,
-                       v->screen == SCREEN_MAP ? C_HEADER : C_HEADER_LINE, v->screen == SCREEN_MAP ? C_HEADER_LINE : C_HEADER);
+        FlatBox(x + 6, 4, 32, 16, 8, open ? C_WHITE : C565(0x80, 0xB8, 0xE8), 16);
+        FlatBox(x + 7, 5, 30, 14, 7, open ? C565(0x80, 0xB8, 0xE8) : C565(0x24, 0x34, 0x4C), 16);
+        DrawLabel(&sSmall, Ascii("MAP", buf, sizeof(buf)), x + 22, 5, 1, C_WHITE, C565(0x10, 0x18, 0x28));
     }
     /* Money, then the play time left of it. */
     Number(v->money, CHAR_CURRENCY, buf);
@@ -1248,7 +1451,7 @@ static void DrawHeader(const View *v)
         time[n++] = 0xA1 + v->minutes / 10;
         time[n++] = 0xA1 + v->minutes % 10;
         time[n] = EOS;
-        DrawStrRight(&sSmall, time, x, 6, C_HEADER_LINE, C_WHITE_SHADOW);
+        DrawStrRight(&sSmall, time, x, 6, C565(0x98, 0xC0, 0xE8), C_WHITE_SHADOW);
     }
 }
 
@@ -1265,205 +1468,6 @@ static const u16 sTypeColours[NUMBER_OF_MON_TYPES] = {
     [TYPE_PSYCHIC]  = C565(0xF8, 0x58, 0x88), [TYPE_ICE]      = C565(0x98, 0xD8, 0xD8),
     [TYPE_DRAGON]   = C565(0x70, 0x38, 0xF8), [TYPE_DARK]     = C565(0x70, 0x58, 0x48),
 };
-
-/* A coloured button: edge a darker shade, a lip under it unless pressed. */
-static void ColourButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down)
-{
-    u16 fill = !on ? C_BUTTON_OFF : down ? Mix(colour, C_WHITE, 1, 3) : colour;
-    u16 edge = Mix(on ? colour : C_BUTTON_OFF, 0, 1, 2);
-
-    Panel(x, y, w, h, edge, fill);
-    if (!down)
-        FillRect(x + 2, y + h - 5, w - 4, 3, Mix(fill, 0, 1, 4));
-}
-
-static inline u16 Get(int x, int y)
-{
-    return sCanvas[x * H + (H - 1 - y)];
-}
-
-/* Coverage, in sixteenths, of pixel (px, py) by a rounded box of radius r
- * whose corner circle is centred at (cx, cy) in quarter pixels: 4x4
- * samples. */
-static int CornerCover(int px, int py, int cx, int cy, int r4)
-{
-    int n = 0;
-
-    for (int sy = 0; sy < 4; ++sy)
-        for (int sx = 0; sx < 4; ++sx)
-        {
-            int dx = px * 4 + sx * 1 + 0 - cx, dy = py * 4 + sy - cy;
-
-            /* sample centres are at +0.5 quarter: compare doubled */
-            dx = dx * 2 + 1, dy = dy * 2 + 1;
-            if (dx * dx + dy * dy <= r4 * r4 * 4)
-                ++n;
-        }
-    return n;
-}
-
-/* A rounded box with smooth corners, its rows shaded from top to mid to
- * bottom (a step at mid when topMid and midBottom differ), laid over the
- * canvas with alpha 0..16. */
-static void SoftBox(int x, int y, int w, int h, int r, u16 top, u16 topMid, u16 midBottom, u16 bottom, int alpha)
-{
-    int half = h / 2;
-
-    if (w <= 0 || h <= 0)
-        return;
-    if (r * 2 > h) r = h / 2;
-    if (r * 2 > w) r = w / 2;
-    for (int i = 0; i < h; ++i)
-    {
-        int py = y + i;
-        u16 c = i < half ? Mix(top, topMid, i, half > 1 ? half - 1 : 1)
-                         : Mix(midBottom, bottom, i - half, h - half > 1 ? h - half - 1 : 1);
-        bool8 corner = i < r || i >= h - r;
-
-        if ((unsigned)py >= H)
-            continue;
-        for (int j = 0; j < w; ++j)
-        {
-            int px = x + j, cov = 16;
-
-            if ((unsigned)px >= W)
-                continue;
-            if (corner && (j < r || j >= w - r))
-            {
-                int cx = (j < r ? x + r : x + w - r) * 4;
-                int cy = (i < r ? y + r : y + h - r) * 4;
-
-                cov = CornerCover(px, py, cx, cy, r * 4);
-                if (!cov)
-                    continue;
-            }
-            else if (alpha >= 16)
-            {
-                /* the straight part: a run of the same colour */
-                int k = j + 1, end = corner ? w - r : w;
-
-                while (k < end && x + k < W)
-                    ++k;
-                if (alpha >= 16)
-                {
-                    FillRect(px, py, k - j, 1, c);
-                    j = k - 1;
-                    continue;
-                }
-            }
-            cov = cov * alpha / 16;
-            Put(px, py, cov >= 16 ? c : Mix(Get(px, py), c, cov, 16));
-        }
-    }
-}
-
-static void FlatBox(int x, int y, int w, int h, int r, u16 c, int alpha)
-{
-    SoftBox(x, y, w, h, r, c, c, c, c, alpha);
-}
-
-/* A battle button after Black 2 and White 2: a soft shadow under it, a dark
- * rim, a light rim inside that, and a glossy face: light over the top half,
- * a step to the colour, darker towards the bottom. Dimmed when it can't be
- * pressed; sunk when pressed. The game's cursor: a white halo around it. */
-static void BattleButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down, bool8 ring)
-{
-    int r = BATTLE_RADIUS;
-    u16 c = on ? colour : Mix(colour, C_BATTLE_BOTTOM, 5, 8);
-
-    if (down)
-        y += 2;
-    else
-        FlatBox(x + 1, y + 3, w, h, r, C_BLACK, 7);
-    if (ring)
-    {
-        FlatBox(x - 4, y - 4, w + 8, h + 8, r + 4, C_RING_GLOW, 16);
-        FlatBox(x - 2, y - 2, w + 4, h + 4, r + 2, C_WHITE, 16);
-    }
-    FlatBox(x, y, w, h, r, Mix(c, C_BLACK, 3, 5), 16);
-    FlatBox(x + 1, y + 1, w - 2, h - 2, r - 1, Mix(c, C_WHITE, on ? 3 : 1, 5), 16);
-    if (down)
-        c = Mix(c, C_BLACK, 1, 5);
-    SoftBox(x + 3, y + 3, w - 6, h - 6, r - 3, Mix(c, C_WHITE, 2, 5), Mix(c, C_WHITE, 1, 5), c,
-            Mix(c, C_BLACK, 2, 7), 16);
-}
-
-/* Text after Black 2 and White 2's: white, with a dark outline and a shadow
- * under it, at 1 or 2 times the game's glyphs. Centred on cx. */
-static void DrawLabel(const Font *font, const u8 *str, int cx, int y, int scale, u16 fg, u16 outline)
-{
-    int x0 = cx - StrWidth(font, str) * scale / 2;
-
-    for (int pass = 0; pass < 2; ++pass)
-    {
-        const u8 *p = str;
-        int x = x0;
-
-        for (u16 g; (g = NextGlyph(&p)) != 0xFFFF;)
-        {
-            int width = font->widths[g], draw = width > 16 ? 16 : width;
-
-            for (int row = 0; row < font->height; ++row)
-                for (int half = 0; half < 2 && half * 8 < draw; ++half)
-                {
-                    u16 bits = GlyphBits(font, g, row, half);
-
-                    for (int k = 0; bits && k < 8 && half * 8 + k < draw; ++k)
-                    {
-                        u8 byte = k < 4 ? bits >> 8 : bits & 0xFF;
-                        int px = x + (half * 8 + k) * scale, py = y + row * scale;
-
-                        if (((byte >> (6 - 2 * (k & 3))) & 3) != 1)
-                            continue;
-                        if (pass == 0)
-                            FillRect(px - (scale > 2 ? 2 : 1), py - (scale > 2 ? 2 : 1), scale + (scale > 2 ? 4 : 2),
-                                     scale + (scale > 2 ? 5 : scale > 1 ? 3 : 2), outline);
-                        else
-                            FillRect(px, py, scale, scale, fg);
-                    }
-                }
-            x += width * scale;
-        }
-    }
-}
-
-/* The battle's backdrop, made once: dark slate, lighter at the top, fine
- * lines across, and a large faint Poké Ball behind the buttons. */
-static u16 sBattleBack[W * H] __attribute__((aligned(32)));
-static bool8 sBattleBackReady;
-
-static void BuildBattleBackdrop(void)
-{
-    const int bx = W / 2, by = 140, R = 118;
-
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x)
-        {
-            u16 c = Mix(C_BATTLE_TOP, C_BATTLE_BOTTOM, y, H - 1);
-            int dx = x - bx, dy = y - by, d2 = dx * dx + dy * dy;
-            int edge = (x < 24 ? 24 - x : x >= W - 24 ? x - (W - 25) : 0);
-
-            if ((y & 1) == 0)
-                c = Mix(c, C_BATTLE_LINE, 1, 5);
-            /* the ball: its rim, the band across and the button's ring */
-            if ((d2 <= R * R && d2 >= (R - 7) * (R - 7)) || (d2 <= R * R && dy >= -4 && dy <= 3 && (dx < -26 || dx > 26))
-                || (d2 <= 27 * 27 && d2 >= 20 * 20))
-                c = Mix(c, C_BATTLE_BALL, 1, 2);
-            else if (d2 < (R - 7) * (R - 7) && dy < -4)
-                c = Mix(c, C_BATTLE_BALL, 1, 6);
-            if (edge)
-                c = Mix(c, C_BLACK, edge, 60);
-            sBattleBack[x * H + (H - 1 - y)] = c;
-        }
-    sBattleBackReady = TRUE;
-}
-
-static void DrawBattleBackdrop(void)
-{
-    if (!sBattleBackReady)
-        BuildBattleBackdrop();
-    memcpy(sCanvas, sBattleBack, sizeof(sCanvas));
-}
 
 static void DrawActions(const View *v)
 {
@@ -1626,13 +1630,15 @@ static void DrawMap(const View *v)
     u8 buf[12];
 
     LoadMapArt(v->region);
-    Panel(MAP_X - 3, MAP_Y - 3, ART_W + 6, ART_H + 6, C_CARD_EDGE, C_CARD_EDGE);
+    FlatBox(MAP_X - 3, MAP_Y - 1, ART_W + 6, ART_H + 6, 6, C_BLACK, 7);
+    FlatBox(MAP_X - 4, MAP_Y - 4, ART_W + 8, ART_H + 8, 6, C_CARD_RIM, 16);
+    FlatBox(MAP_X - 3, MAP_Y - 3, ART_W + 6, ART_H + 6, 5, C565(0xC8, 0xD4, 0xE0), 16);
     for (int y = 0; y < ART_H; ++y)
         for (int x = 0; x < ART_W; ++x)
         {
             u16 c = sMapArt[(ART_Y0 + y) * 240 + ART_X0 + x];
 
-            Put(MAP_X + x, MAP_Y + y, c ? c : C_CARD);
+            Put(MAP_X + x, MAP_Y + y, c ? c : C565(0xF8, 0xF8, 0xF0));
         }
     if (v->markerShown && v->mapX >= 0)
     {
@@ -1644,8 +1650,7 @@ static void DrawMap(const View *v)
                 if (sPlayerIcon[y * 16 + x])
                     Put(ox + x, oy + y, sPlayerIcon[y * 16 + x]);
     }
-    ColourButton(CLOSE_X, CLOSE_Y, CLOSE_W, CLOSE_H, C_BUTTON, TRUE, FALSE);
-    DrawStrCentred(&sNormal, Ascii("CLOSE", buf, sizeof(buf)), CLOSE_X + CLOSE_W / 2, CLOSE_Y + 7, C_TEXT, C_TEXT_SHADOW);
+    LabelButton(CLOSE_X, CLOSE_Y, CLOSE_W, CLOSE_H, C_CANCEL, TRUE, FALSE, Ascii("CLOSE", buf, sizeof(buf)));
 }
 
 /* Before a game is under way (intro, title, the professor): a Poké Ball. */
@@ -1844,14 +1849,8 @@ static const u8 sSkippingLabel[] = { CHAR_S, CHAR_K, CHAR_I, CHAR_P, CHAR_P, CHA
 
 static void DrawSkip(bool8 skipping, bool8 down)
 {
-    u16 fill = skipping || down ? C_BUTTON_DOWN : C_BUTTON;
-    int lip = skipping || down ? 0 : 3;
-
-    Panel(SKIP_X, SKIP_Y, SKIP_W, SKIP_H, C_BUTTON_EDGE, fill);
-    if (lip)
-        FillRect(SKIP_X + 2, SKIP_Y + SKIP_H - 2 - lip, SKIP_W - 4, lip, C_BUTTON_LIP);
-    DrawStrCentred(&sNormal, skipping ? sSkippingLabel : sSkipLabel, SKIP_X + SKIP_W / 2,
-                   SKIP_Y + (SKIP_H - 14) / 2 - (lip ? 1 : 0), C_TEXT, C_TEXT_SHADOW);
+    LabelButton(SKIP_X, SKIP_Y, SKIP_W, SKIP_H, C_RUN, TRUE, skipping || down,
+                skipping ? sSkippingLabel : sSkipLabel);
 }
 
 /* A box at (rx, ry, rw, rh) in the text box's colour, with the page in its
@@ -1962,9 +1961,7 @@ static void DrawBattleMessage(void)
 
 static void Draw(const View *v)
 {
-    if (!sBackdropReady)
-        BuildBackdrop();
-    memcpy(sCanvas, sBackdrop, sizeof(sCanvas));
+    DrawBattleBackdrop();
     if (v->screen == SCREEN_KEYBOARD)
     {
         DrawKeyboard(v);
@@ -1982,7 +1979,6 @@ static void Draw(const View *v)
     }
     if (v->screen == SCREEN_ACTIONS || v->screen == SCREEN_MOVES)
     {
-        DrawBattleBackdrop();
         if (v->screen == SCREEN_MOVES)
             DrawMoves(v);
         else
@@ -2240,7 +2236,13 @@ void CtrBottom_Frame(void)
             sShown = sView;
             for (int i = 0; i < PARTY_SIZE; ++i)
                 if (sView.party[i].species != SPECIES_NONE)
+                {
+                    /* the backdrop under it first: its shadow is laid over it */
+                    for (int x = CARD_X(i); x < CARD_X(i) + CARD_W + 2; ++x)
+                        memcpy(&sCanvas[x * H + (H - (CARD_Y(i) + CARD_H + 3))],
+                               &sBattleBack[x * H + (H - (CARD_Y(i) + CARD_H + 3))], (CARD_H + 3) * sizeof(u16));
                     DrawCard(i, &sView.party[i], sView.iconFrame, sView.cardsPressed);
+                }
             CtrBottom_BlitRect(sCanvas, 0, CARD_Y(0), W, CARDS_BOTTOM);
             return;
         }
