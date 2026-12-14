@@ -65,7 +65,10 @@ Launcher; sound needs `SD:/3ds/dspfirm.cdc`. In
   have yet (`3ds_frlg_native.c`): voxel world, Pokédex top screen, battle
   HUD, local wireless, day/night lighting.
 - **The screen**: the game keeps its GBA 240×160 layout, and every frame is
-  shown as one stage, scaled 1.5× on the top screen.
+  shown as one stage, scaled 1.5× on the top screen. Only the picture is
+  composed (`CtrVideo_SetStageZoomed`): the margins the Emerald build draws
+  round a centred stage are never shown here, and drawing them was most of
+  an Old 3DS frame.
 - **The loop**: `AgbMain` keeps its own loop, and `VBlankIntrWait` ends the
   frame (`CtrGame_WaitFrame`). The GBA's registers, VRAM, OAM and palette are
   arrays the compositor reads.

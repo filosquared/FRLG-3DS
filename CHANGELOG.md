@@ -14,6 +14,10 @@
   page at once; a tap on a printed page goes on.
 - Fixed: the Pokémon summary screen read freed memory when it opened and
   closed.
+- Much faster on Old 3DS: the top screen no longer draws the margins
+  around the magnified picture, which are never shown (the frame's drawing
+  was about four times what it is now), and the touch screen's party icons
+  are redrawn on their own instead of with the whole panel.
 - Fixed: entering a Pokémon Center crashed the game on a 3DS.
 - Fixed: leaving the party menu in a battle crashed the game. pokeemerald's
   other fixes for out-of-bounds and NULL reads are applied where FireRed has

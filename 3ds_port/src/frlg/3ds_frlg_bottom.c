@@ -1816,6 +1816,25 @@ void CtrBottom_Frame(void)
             return;
         }
     }
+    /* Only the party icons' animation frame has changed (every 16 frames):
+     * the cards alone are redrawn and sent, not the whole panel, which an Old
+     * 3DS took 9 ms over. */
+    if (!sDirty && !sView.talking && sView.screen == sShown.screen
+     && (sView.screen == SCREEN_FIELD || sView.screen == SCREEN_ACTIONS))
+    {
+        View same = sView;
+
+        same.iconFrame = sShown.iconFrame;
+        if (memcmp(&same, &sShown, sizeof(same)) == 0)
+        {
+            sShown = sView;
+            for (int i = 0; i < PARTY_SIZE; ++i)
+                if (sView.party[i].species != SPECIES_NONE)
+                    DrawCard(i, &sView.party[i], sView.iconFrame, sView.cardsPressed);
+            CtrBottom_BlitRect(sCanvas, 0, CARD_Y(0), W, CARDS_BOTTOM);
+            return;
+        }
+    }
     sShown = sView;
     sDirty = FALSE;
     Draw(&sView);

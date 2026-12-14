@@ -5450,6 +5450,14 @@ static bool DrawStageBgTex(unsigned bg)
                 if (other != bg && sScrolls[other] && (Reg(0) & (0x100u << other))) wraps = true;
     }
     ViewBase();
+    /* Magnified, the GBA picture alone reaches the screen (RenderEye): the
+     * margins round it would be drawn for nothing, and on an Old 3DS they
+     * were most of a frame's drawing. */
+    if (sStageZoomed)
+    {
+        DrawLayerRect(bg, 0, 240, top, bottom, 0, top, 1, 1, false, top, bottom);
+        return true;
+    }
     if (wraps)
     {
         DrawLayerRect(bg, VIEW_LEFT, VIEW_RIGHT, top, bottom, VIEW_LEFT, top, 1, 1, false, top, bottom);
@@ -6847,6 +6855,15 @@ static void ComposeBand(int top, int bottom)
         int y0 = rects[i][1] > clipY0 ? rects[i][1] : clipY0, y1 = rects[i][3] < clipY1 ? rects[i][3] : clipY1;
 
         if (sTransitionCompose && !(mask & 17u)) continue;
+        /* Magnified, only the GBA picture reaches the screen (RenderEye):
+         * the parts of the partition in its margins are left out. */
+        if (sStageZoomed)
+        {
+            if (x0 < 0) x0 = 0;
+            if (x1 > 240) x1 = 240;
+            if (y0 < 0) y0 = 0;
+            if (y1 > 160) y1 = 160;
+        }
         if (x0 >= x1 || y0 >= y1) continue;
         C2D_Flush();
         Scissor(x0, y0, x1, y1);
