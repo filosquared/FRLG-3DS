@@ -164,7 +164,7 @@ would put its cursor (`region_map.c`'s `CtrRegionMap_Locate` and
 The panel is laid out like Black 2 and White 2's battle screen, on a dark
 backdrop with no header: the battle text at the top, a big red FIGHT button
 under it, and BAG (yellow), RUN (blue, smaller) and POKéMON (green) along the
-bottom, lit while the game waits for a choice and grey otherwise. FIGHT turns
+bottom, lit while the game waits for a choice and dimmed otherwise. FIGHT turns
 them into four glossy move buttons in their type's colour, with a type tag
 and the PP, and a CANCEL bar. The game's cursor is ringed in both, so the
 D-pad works as well as taps.
