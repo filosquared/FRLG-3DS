@@ -166,9 +166,15 @@ POKéMON and RUN, lit while the game waits for one. FIGHT turns them into four
 move buttons coloured by type, with their PP, and BACK. The game's cursor is
 ringed in both, so the buttons work as well as taps.
 
-The top screen no longer shows the menus: the game keeps its text box there
-(`gBattle_BG0_Y` stays 0 instead of scrolling to the action or move layout)
-with "What will … do?" printed in it at once (`gCtrBattleInstantText`).
+The top screen shows only the battle. The game keeps its text box layout
+(`gBattle_BG0_Y` stays 0 instead of scrolling to the action or move layout),
+with "What will … do?" printed in it at once (`gCtrBattleInstantText`), and
+that box is shown on the touch screen, where the party cards are, above the
+actions: BG0's box rows are masked from the top screen's copy of the tilemap
+as in the field (`CtrMessage_MaskTilemap`), and the box's page is laid out
+at 1.5x. The tutorials' own box (`B_WIN_OAK_OLD_MAN`) is shown instead
+while it is up. A tap on the text finishes the page, then goes on, but not
+while a menu or YES/NO waits.
 
 A tap moves the game's own cursor and presses A (or B, for BACK) inside the
 menu handlers of `battle_controller_player.c`, so the game does everything

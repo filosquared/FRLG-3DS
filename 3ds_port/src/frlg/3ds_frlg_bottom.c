@@ -462,12 +462,26 @@ bool8 CtrText_IsPrinting(u8 id);
 #define MSG_TILES_H 4
 #define MSG_W (MSG_TILES_W * 8)
 #define MSG_H (MSG_TILES_H * 8)
+/* The battle's box (B_WIN_MSG) is wider: the decoded pixels have its width. */
+#define BATTLE_MSG_TILES_W 28
+#define MSG_STRIDE (BATTLE_MSG_TILES_W * 8)
 
 /* Where the standard text box talks: the field (out of battle and out of the
  * quest log replay) and Oak's speech before a new game. */
 static bool8 TalkingPlace(void)
 {
     return (gMain.callback1 == CB1_Overworld && !gMain.inBattle && !QL_IS_PLAYBACK_STATE) || CtrOakSpeech_Running();
+}
+
+/* The battle scene itself, its intro included, not the Bag or party screens
+ * it opens: its windows are the battle's, window 0 its text box. */
+static bool8 BattleScene(void)
+{
+    const struct Window *win = &gWindows[B_WIN_MSG];
+
+    return gMain.inBattle && win->tileData != NULL && win->window.bg == 0
+        && win->window.tilemapLeft == 1 && win->window.tilemapTop == 15
+        && win->window.width == BATTLE_MSG_TILES_W && win->window.height == MSG_TILES_H;
 }
 
 /* Window 0 is the standard text box, where it talks. */
@@ -481,8 +495,42 @@ static const struct Window *FieldMessageWindow(void)
     return win;
 }
 
-/* The box is up: its first tile is in BG0's tilemap, as PutWindowTilemap puts
- * it; a cleared box holds the clear tile instead. */
+/* A window is up: its first tile is in BG0's tilemap, as PutWindowTilemap
+ * puts it; a cleared window holds the clear tile instead. */
+static bool8 WindowUp(const struct Window *win)
+{
+    const u16 *tilemap = GetBgTilemapBuffer(0);
+
+    return win->tileData != NULL && tilemap != NULL
+        && (tilemap[win->window.tilemapTop * 32 + win->window.tilemapLeft] & 0x3FF) == win->window.baseBlock;
+}
+
+/* A battle's text box (B_WIN_MSG), or the tutorials' (B_WIN_OAK_OLD_MAN)
+ * where it is up instead. */
+static const struct Window *BattleMessageWindow(void)
+{
+    static const u8 ids[] = { B_WIN_OAK_OLD_MAN, B_WIN_MSG };
+
+    if (!BattleScene())
+        return NULL;
+    for (unsigned i = 0; i < ARRAY_COUNT(ids); ++i)
+    {
+        const struct Window *win = &gWindows[ids[i]];
+
+        if (win->window.bg == 0 && win->window.width <= BATTLE_MSG_TILES_W
+         && win->window.height == MSG_TILES_H && WindowUp(win))
+            return win;
+    }
+    return NULL;
+}
+
+/* A battle's YES/NO box is up: A there would answer. */
+static bool8 BattleYesNoUp(void)
+{
+    return gWindows[B_WIN_YESNO].window.bg == 0 && WindowUp(&gWindows[B_WIN_YESNO]);
+}
+
+/* The box is up. */
 static const struct Window *MessageWindow(void)
 {
     const struct Window *win = FieldMessageWindow();
@@ -539,12 +587,32 @@ static void RunSkip(void)
 
 bool8 CtrMessage_OnlyOnBottom(void)
 {
-    return FieldMessageWindow() != NULL;
+    return FieldMessageWindow() != NULL || BattleScene();
+}
+
+/* A battle's text box and its frame: whole rows of BG0 (the box's frame
+ * spans the screen). Nothing else on BG0 is there: the level-up stats are on
+ * BG1, and the tutorials' box (B_WIN_OAK_OLD_MAN) takes the same place and is
+ * shown on this screen too. */
+static void MaskBattleTilemap(u16 *tilemap)
+{
+    int top = gWindows[B_WIN_MSG].window.tilemapTop;
+
+    for (int y = top - 1; y < top + MSG_TILES_H + 1; ++y)
+        for (int x = 0; x < 32; ++x)
+            tilemap[y * 32 + x] = 0;
 }
 
 void CtrMessage_MaskTilemap(u16 *tilemap)
 {
     const struct Window *win = &gWindows[0];
+
+    if (BattleScene())
+    {
+        MaskBattleTilemap(tilemap);
+        return;
+    }
+    {
     int x0 = win->window.tilemapLeft - 2, x1 = win->window.tilemapLeft + MSG_TILES_W + 2;
     int y0 = win->window.tilemapTop - 1, y1 = win->window.tilemapTop + MSG_TILES_H + 1;
 
@@ -555,6 +623,7 @@ void CtrMessage_MaskTilemap(u16 *tilemap)
     for (int y = y0; y < y1; ++y)
         for (int x = x0; x < x1; ++x)
             tilemap[y * 32 + x] = 0;
+    }
 }
 
 static u32 MessageHash(const struct Window *win)
@@ -563,7 +632,7 @@ static u32 MessageHash(const struct Window *win)
     const u16 *pal = &gPlttBufferFaded[win->window.paletteNum * 16];
     u32 h = 2166136261u;
 
-    for (int i = 0; i < MSG_TILES_W * MSG_TILES_H * 8; ++i)
+    for (int i = 0; i < win->window.width * MSG_TILES_H * 8; ++i)
         h = (h ^ tiles[i]) * 16777619u;
     for (int i = 0; i < 16; ++i)
         h = (h ^ pal[i]) * 16777619u;
@@ -835,6 +904,12 @@ static void ReadView(View *v)
         v->battlePressed = NO_ACTION;
         if (menu == 1)
             v->actionCursor = CtrBattle_ActionCursor();
+        {
+            const struct Window *win = BattleMessageWindow();
+
+            if (win != NULL)
+                v->messageHash = MessageHash(win);
+        }
         if (menu == 2)
         {
             const struct ChooseMoveStruct *info = CtrBattle_Moves(&v->moveCursor, &v->moveCount);
@@ -1398,7 +1473,12 @@ typedef struct {
 } MsgWord;
 
 /* The window's pixels, one palette index a byte. */
-static u8 sMsgPixels[MSG_H * MSG_W];
+static u8 sMsgPixels[MSG_H * MSG_STRIDE];
+/* The box decoded: its width in pixels and the colour it is filled with. */
+static int sMsgW = MSG_W;
+static u8 sMsgBg = 1;
+/* The page used, within PAGE_W x PAGE_H. */
+static int sPageW = PAGE_W, sPageH = PAGE_H;
 static MsgWord sMsgWords[MSG_MAX_WORDS];
 /* The page laid out, with a spare column and row in the box's colour for the
  * filter's last taps. */
@@ -1429,15 +1509,18 @@ static void BuildTaps(void)
     sTapsReady = TRUE;
 }
 
-static void DecodeMessage(const u8 *tiles)
+static void DecodeMessage(const u8 *tiles, int tilesW)
 {
+    sMsgW = tilesW * 8;
+    /* The first pixel is the box's: the text starts inside a margin. */
+    sMsgBg = tiles[0] & 15;
     for (int y = 0; y < MSG_H; ++y)
     {
-        u8 *row = &sMsgPixels[y * MSG_W];
+        u8 *row = &sMsgPixels[y * MSG_STRIDE];
 
-        for (int tx = 0; tx < MSG_TILES_W; ++tx)
+        for (int tx = 0; tx < tilesW; ++tx)
         {
-            const u8 *t = tiles + ((y >> 3) * MSG_TILES_W + tx) * 32 + (y & 7) * 4;
+            const u8 *t = tiles + ((y >> 3) * tilesW + tx) * 32 + (y & 7) * 4;
 
             for (int i = 0; i < 4; ++i)
             {
@@ -1448,13 +1531,13 @@ static void DecodeMessage(const u8 *tiles)
     }
 }
 
-/* 0 is transparent and 1 the box's own colour: anything else is ink. */
+/* 0 is transparent and sMsgBg the box's own colour: anything else is ink. */
 static bool8 ColumnHasInk(int line, int x)
 {
-    const u8 *p = &sMsgPixels[line * MSG_LINE_H * MSG_W + x];
+    const u8 *p = &sMsgPixels[line * MSG_LINE_H * MSG_STRIDE + x];
 
-    for (int y = 0; y < MSG_LINE_H; ++y, p += MSG_W)
-        if (*p > 1)
+    for (int y = 0; y < MSG_LINE_H; ++y, p += MSG_STRIDE)
+        if (*p != 0 && *p != sMsgBg)
             return TRUE;
     return FALSE;
 }
@@ -1467,7 +1550,7 @@ static int FindWords(void)
     {
         int start = -1, last = -1;
 
-        for (int x = 0; x < MSG_W; ++x)
+        for (int x = 0; x < sMsgW; ++x)
         {
             if (!ColumnHasInk(line, x))
                 continue;
@@ -1490,10 +1573,10 @@ static void PutWord(const MsgWord *w, int px, int py)
 {
     int width = w->x1 - w->x0;
 
-    if (px + width > PAGE_W)
-        width = PAGE_W - px;
-    for (int y = 0; y < MSG_LINE_H && py + y < PAGE_H; ++y)
-        memcpy(&sPage[(py + y) * (PAGE_W + 1) + px], &sMsgPixels[(w->line * MSG_LINE_H + y) * MSG_W + w->x0], width);
+    if (px + width > sPageW)
+        width = sPageW - px;
+    for (int y = 0; y < MSG_LINE_H && py + y < sPageH; ++y)
+        memcpy(&sPage[(py + y) * (PAGE_W + 1) + px], &sMsgPixels[(w->line * MSG_LINE_H + y) * MSG_STRIDE + w->x0], width);
 }
 
 /* Lays the words out on the page, each of the game's lines on a row of its
@@ -1501,14 +1584,14 @@ static void PutWord(const MsgWord *w, int px, int py)
  * don't fit. */
 static bool8 LayOut(int n, bool8 breaks, bool8 put)
 {
-    int rows = PAGE_H / MSG_LINE_H;
+    int rows = sPageH / MSG_LINE_H;
     int x = 0, row = 0;
 
     for (int i = 0; i < n; ++i)
     {
         int w = sMsgWords[i].x1 - sMsgWords[i].x0;
 
-        if (x > 0 && (x + w > PAGE_W || (breaks && sMsgWords[i].line != sMsgWords[i - 1].line)))
+        if (x > 0 && (x + w > sPageW || (breaks && sMsgWords[i].line != sMsgWords[i - 1].line)))
         {
             x = 0;
             ++row;
@@ -1537,42 +1620,44 @@ static void DrawSkip(bool8 skipping, bool8 down)
                    SKIP_Y + (SKIP_H - 14) / 2 - (lip ? 1 : 0), C_TEXT, C_TEXT_SHADOW);
 }
 
-/* The whole canvas: the box's colour, a frame, the page and SKIP. */
-static void DrawMessage(const View *v)
+/* A box at (rx, ry, rw, rh) in the text box's colour, with the page in its
+ * top pageH rows, at 1.5x. */
+static void DrawPage(const struct Window *win, int rx, int ry, int rw, int rh, int pageH)
 {
-    const struct Window *win = MessageWindow();
     u16 pal[16];
     int r[16], g[16], b[16];
     int n;
 
-    if (win == NULL)
-        return;
     if (!sTapsReady)
         BuildTaps();
+    DecodeMessage(win->tileData, win->window.width);
+    sPageW = (rw - MSG_MARGIN * 2) * 2 / 3;
+    sPageH = (pageH - MSG_MARGIN * 2) * 2 / 3;
+    if (sPageW > PAGE_W) sPageW = PAGE_W;
+    if (sPageH > PAGE_H) sPageH = PAGE_H;
     for (int i = 0; i < 16; ++i)
     {
         /* 0 is the window's transparent colour: the box's own under it */
-        pal[i] = Rgb565(gPlttBufferFaded[win->window.paletteNum * 16 + (i ? i : 1)]);
+        pal[i] = Rgb565(gPlttBufferFaded[win->window.paletteNum * 16 + (i ? i : sMsgBg)]);
         r[i] = pal[i] >> 11;
         g[i] = (pal[i] >> 5) & 63;
         b[i] = pal[i] & 31;
     }
-    DecodeMessage(win->tileData);
     n = FindWords();
-    memset(sPage, 1, sizeof(sPage));
+    memset(sPage, sMsgBg, sizeof(sPage));
     if (!LayOut(n, TRUE, TRUE))
     {
-        memset(sPage, 1, sizeof(sPage));
+        memset(sPage, sMsgBg, sizeof(sPage));
         LayOut(n, FALSE, TRUE);
     }
-    Panel(0, 0, W, H, C_CARD_EDGE, pal[1]);
-    for (int oy = 0; oy < PAGE_ZOOM_H; ++oy)
+    Panel(rx, ry, rw, rh, C_CARD_EDGE, pal[sMsgBg]);
+    for (int oy = 0; oy < sPageH * 3 / 2; ++oy)
     {
         const u8 *row0 = &sPage[sTapKY[oy] * (PAGE_W + 1)];
         const u8 *row1 = row0 + (PAGE_W + 1);
         int wy0 = sTapWY[oy], wy1 = 2 - wy0;
 
-        for (int ox = 0; ox < PAGE_ZOOM_W; ++ox)
+        for (int ox = 0; ox < sPageW * 3 / 2; ++ox)
         {
             int kx = sTapKX[ox], wx0 = sTapWX[ox], wx1 = 2 - wx0;
             u8 c00 = row0[kx], c01 = row0[kx + 1], c10 = row1[kx], c11 = row1[kx + 1];
@@ -1582,7 +1667,7 @@ static void DrawMessage(const View *v)
             if (wy1 == 0) c10 = c00, c11 = c01;
             if (c00 == c01 && c00 == c10 && c00 == c11)
             {
-                if (c00 <= 1)
+                if (c00 == 0 || c00 == sMsgBg)
                     continue; /* the box's colour, already there */
                 c = pal[c00];
             }
@@ -1595,10 +1680,37 @@ static void DrawMessage(const View *v)
 
                 c = (u16)(((sr >> 2) << 11) | ((sg >> 2) << 5) | (sb >> 2));
             }
-            Put(MSG_MARGIN + ox, MSG_MARGIN + oy, c);
+            Put(rx + MSG_MARGIN + ox, ry + MSG_MARGIN + oy, c);
         }
     }
+}
+
+/* The whole canvas: the box's colour, a frame, the page and SKIP. */
+static void DrawMessage(const View *v)
+{
+    const struct Window *win = MessageWindow();
+
+    if (win == NULL)
+        return;
+    DrawPage(win, 0, 0, W, H, SKIP_Y);
     DrawSkip(v->skipping, v->skipDown);
+}
+
+/* In a battle: the text box where the party is, over FIGHT, BAG, POKéMON
+ * and RUN. */
+#define BATTLE_MSG_X 4
+#define BATTLE_MSG_Y CARD_Y(0)
+#define BATTLE_MSG_W (W - 8)
+#define BATTLE_MSG_H (CARDS_BOTTOM - CARD_Y(0))
+
+static void DrawBattleMessage(void)
+{
+    const struct Window *win = BattleMessageWindow();
+
+    if (win != NULL)
+        DrawPage(win, BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H, BATTLE_MSG_H);
+    else
+        Panel(BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H, C_CARD_EDGE, C_CARD_EMPTY);
 }
 
 static void Draw(const View *v)
@@ -1633,13 +1745,18 @@ static void Draw(const View *v)
     default:
         break;
     }
+    if (v->screen == SCREEN_ACTIONS)
+    {
+        DrawBattleMessage();
+        DrawActions(v);
+        return;
+    }
     for (int i = 0; i < PARTY_SIZE; ++i)
         DrawCard(i, &v->party[i], v->iconFrame, v->cardsPressed && v->party[i].species != SPECIES_NONE);
-    if (v->screen == SCREEN_ACTIONS)
-        DrawActions(v);
-    else
+    {
         for (int a = 0; a < ACT_COUNT; ++a)
             DrawButton(a, v);
+    }
 }
 
 /* ── Touch ─────────────────────────────────────────────────────────────── */
@@ -1695,6 +1812,17 @@ static void Released(const View *v, int x, int y)
         hit = ActionAt(x, y);
         if (hit != NO_ACTION && v->battleWaiting)
             BattleTap(hit);
+        /* The text: finishes the page, then goes on (A), as in the field;
+         * not while a menu or YES/NO waits, where A would choose. */
+        else if (!v->battleWaiting && Inside(x, y, BATTLE_MSG_X, BATTLE_MSG_Y, BATTLE_MSG_W, BATTLE_MSG_H))
+        {
+            const struct Window *win = BattleMessageWindow();
+
+            if (win != NULL && CtrText_IsPrinting(win - gWindows))
+                CtrText_SkipPage(win - gWindows);
+            else if (win != NULL && !BattleYesNoUp())
+                sPressA = TRUE;
+        }
         break;
     case SCREEN_MOVES:
         hit = MoveAt(x, y);
@@ -1800,7 +1928,11 @@ void CtrBottom_Frame(void)
     {
         bool8 only = CtrMessage_OnlyOnBottom();
 
-        if (only != sOnlyOnBottom && TalkingPlace())
+        /* A battle's intro doesn't run the scheduled copies: its box goes
+         * from the top screen at once. */
+        if (only != sOnlyOnBottom && BattleScene())
+            CopyBgTilemapBufferToVram(0);
+        else if (only != sOnlyOnBottom && TalkingPlace())
             ScheduleBgCopyTilemapToVram(0);
         sOnlyOnBottom = only;
     }
@@ -1828,8 +1960,27 @@ void CtrBottom_Frame(void)
     /* Only the party icons' animation frame has changed (every 16 frames):
      * the cards alone are redrawn and sent, not the whole panel, which an Old
      * 3DS took 9 ms over. */
-    if (!sDirty && !sView.talking && sView.screen == sShown.screen
-     && (sView.screen == SCREEN_FIELD || sView.screen == SCREEN_ACTIONS))
+    /* In a battle, only the text has changed: the box alone. */
+    if (!sDirty && sView.screen == SCREEN_ACTIONS && sShown.screen == SCREEN_ACTIONS)
+    {
+        View same = sView;
+
+        same.messageHash = sShown.messageHash;
+        same.iconFrame = sShown.iconFrame;
+        if (memcmp(&same, &sShown, sizeof(same)) == 0)
+        {
+            bool8 text = sView.messageHash != sShown.messageHash;
+
+            sShown = sView;
+            if (text)
+            {
+                DrawBattleMessage();
+                CtrBottom_BlitRect(sCanvas, 0, BATTLE_MSG_Y, W, BATTLE_MSG_Y + BATTLE_MSG_H);
+            }
+            return;
+        }
+    }
+    if (!sDirty && !sView.talking && sView.screen == sShown.screen && sView.screen == SCREEN_FIELD)
     {
         View same = sView;
 
