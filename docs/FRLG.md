@@ -174,7 +174,10 @@ actions: BG0's box rows are masked from the top screen's copy of the tilemap
 as in the field (`CtrMessage_MaskTilemap`), and the box's page is laid out
 at 1.5x. The tutorials' own box (`B_WIN_OAK_OLD_MAN`) is shown instead
 while it is up. A tap on the text finishes the page, then goes on, but not
-while a menu or YES/NO waits.
+while a menu or YES/NO waits. The battle terrains leave the rows under the
+box empty, the box having always covered them: they get the ground tile of
+the rows above the player's platform (`battle_bg.c`), so the ground goes on
+to the bottom of the top screen.
 
 A tap moves the game's own cursor and presses A (or B, for BACK) inside the
 menu handlers of `battle_controller_player.c`, so the game does everything
