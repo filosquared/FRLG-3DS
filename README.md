@@ -40,10 +40,10 @@ saving, input) it reuses for Kanto.
 | | |
 | :--- | :--- |
 | **Native 3DS homebrew** | The decompiled game compiled for the ARM11, with libctru, Citro2D and Citro3D. The GBA picture is shown scaled up on the top screen. |
-| **Touch panel in place of the START menu** | The bottom screen shows the place name, play time and money, your party (icon, level, HP and status), and buttons for POKéDEX, POKéMON, BAG, your trainer card, SAVE and OPTION. Tap the party to open it. Buttons are greyed out when the menu could not be opened. |
+| **Touch panel in place of the START menu** | The bottom screen shows the place name, play time and money, your party (icon, level, HP and status), and buttons for POKéDEX, MAP, BAG, your trainer card, SAVE and OPTION. Tap the party to open it. Buttons are greyed out when the menu could not be opened. |
 | **Typing on the touch screen** | Whenever the game asks for a name, the touch screen shows a keyboard: letters, a case key, digits and symbols, SPACE, DEL and OK. |
 | **Dialogue on the touch screen** | When someone talks, the text is shown on the bottom screen instead of the top one. Tap it, or press A or B, to print the whole page at once; tap a printed page to go on. SKIP runs through the whole conversation, stopping at any question. |
-| **Region map on the touch screen** | Tap the place name at the top to see the map of Kanto (or of the Sevii Islands you are on) with your position. |
+| **Interactive region map** | MAP (or the place name at the top) shows the map of Kanto, or of the Sevii Islands, with your position and the towns you have been to. Tap or drag across it to see the name of any town, route or cave; HERE goes back to you, and the region button switches between the maps you have. |
 | **Battle buttons** | In battle the touch screen shows FIGHT, BAG, POKéMON and RUN, laid out as in Black 2 and White 2, then your moves, coloured by type with their PP. The battle's text is shown there too, so the top screen keeps only the battle. |
 | **HMs without teaching them** | With an HM in your Bag and its badge, you can use its field move without a Pokémon knowing it. Cut, Strength, Surf, Rock Smash and Waterfall work when you face the tree, boulder or water. Fly and Flash appear in the party menu for the Pokémon that could learn them. |
 | **Both games** | FireRed and LeafGreen are built from the same tree. |

@@ -6722,7 +6722,7 @@ index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..2284a7836f44eca01df43f8e0f713b39
          return;
  
 diff --git a/src/region_map.c b/src/region_map.c
-index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e498b876c3d 100644
+index d65f99fefa2c3a4bff11a69e674894bfd9a51374..393572d06f7f207621dc29598761b544f5d5fb03 100644
 --- a/src/region_map.c
 +++ b/src/region_map.c
 @@ -2922,6 +2922,12 @@ static u16 GetMapCursorY(void)
@@ -6813,7 +6813,7 @@ index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e49
      }
  }
  
-@@ -4034,3 +4062,57 @@ static void SetFlyWarpDestination(u16 mapsec)
+@@ -4034,3 +4062,99 @@ static void SetFlyWarpDestination(u16 mapsec)
      }
      ReturnToFieldFromFlyMapSelect();
  }
@@ -6854,6 +6854,48 @@ index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e49
 +    sRegionMap = savedMap;
 +    sMapCursor = savedCursor;
 +    return region;
++}
++
++// The bottom screen's interactive map: how many regions the player's map
++// shows (1, 2 or 4, as its switch menu), and for each of a region's cells
++// the place there and the cave or building on it, with their types
++// (MAPSECTYPE_*: visited or not, a route), hidden ones as MAPSEC_NONE.
++u8 CtrRegionMap_Regions(void)
++{
++    if (FlagGet(FLAG_SYS_SEVII_MAP_4567))
++        return 4;
++    if (FlagGet(FLAG_SYS_SEVII_MAP_123))
++        return 2;
++    return 1;
++}
++
++void CtrRegionMap_Cells(u8 region, u8 *map, u8 *dungeon, u8 *mapType, u8 *dungeonType)
++{
++    struct RegionMap *savedMap = sRegionMap;
++    s16 x, y;
++
++    sCtrRegionMap.selectedRegion = region;
++    sCtrRegionMap.permissions[MAPPERM_HAS_FLY_DESTINATIONS] = TRUE;
++    sRegionMap = &sCtrRegionMap;
++    for (y = 0; y < MAP_HEIGHT; y++)
++    {
++        for (x = 0; x < MAP_WIDTH; x++)
++        {
++            u8 m = GetSelectedMapSection(region, LAYER_MAP, y, x);
++            u8 d = GetSelectedMapSection(region, LAYER_DUNGEON, y, x);
++            int i = y * MAP_WIDTH + x;
++
++            if ((m == MAPSEC_NAVEL_ROCK || m == MAPSEC_BIRTH_ISLAND) && !FlagGet(FLAG_WORLD_MAP_NAVEL_ROCK_EXTERIOR))
++                m = MAPSEC_NONE;
++            if (d == MAPSEC_CERULEAN_CAVE && !FlagGet(FLAG_SYS_CAN_LINK_WITH_RS))
++                d = MAPSEC_NONE;
++            map[i] = m;
++            dungeon[i] = d;
++            mapType[i] = GetMapsecType(m);
++            dungeonType[i] = GetDungeonMapsecType(d);
++        }
++    }
++    sRegionMap = savedMap;
 +}
 +
 +// The LZ77 art: the tiles, the region's 30x20 tilemap, the palette (its

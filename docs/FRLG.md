@@ -156,11 +156,24 @@ runs.
 
 ### The region map
 
-A tap on the header (it shows a MAP badge) swaps the panel for the region
-map: the game's own art for the map the player is on (Kanto, or one of the
-Sevii Islands maps), with the player's icon blinking where the game's own map
-would put its cursor (`region_map.c`'s `CtrRegionMap_Locate` and
-`CtrRegionMap_Art`). Another tap on the header, the map or CLOSE goes back.
+The MAP button (in POKéMON's place: the party cards open the party) or a tap
+on the header swaps the panel for the region map: the game's own art for the
+map the player is on (Kanto, or one of the Sevii Islands maps), with the
+player's icon blinking where the game's own map would put its cursor
+(`region_map.c`'s `CtrRegionMap_Locate` and `CtrRegionMap_Art`). Each town
+has a dot, green once visited and grey before. A tap or a drag on the map
+picks the cell under the finger: its place is lit up on the map and named
+under it, with a tag (YOU ARE HERE, VISITED, NOT VISITED or ROUTE) and the
+cave or building on it, if any. `CtrRegionMap_Cells` gives the place, the
+cave and their types for every cell, as the game's own map works them out
+(hidden places stay hidden); `CtrRegionMap_Regions` says how many maps the
+player has, which the region button cycles through. HERE goes back to the
+player, CLOSE or the header closes the map.
+
+Only what changes is drawn again: each button, card, the header, the map and
+its caption owns a rectangle no other part draws into, so a press, a pick on
+the map or an icon's next frame redraws that part over the backdrop and sends
+only it (`RedrawParts`). A full redraw is left for a change of screen.
 
 ### In battle
 

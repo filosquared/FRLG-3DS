@@ -26,8 +26,8 @@ controles) ele reutiliza para Kanto.
 - O jogo: introdução, tela de título, novo jogo, o mapa, batalhas, o menu
   START e suas telas, salvar e CONTINUE. FireRed e LeafGreen, em inglês.
 - **Painel de toque** no lugar do menu START: nome do lugar, tempo de jogo,
-  dinheiro, sua equipe e botões para POKéDEX, POKéMON, BAG, cartão de
-  treinador, SAVE e OPTION.
+  dinheiro, sua equipe e botões para POKéDEX, MAP, BAG, cartão de
+  treinador, SAVE e OPTION. Toque na equipe para abri-la.
 - **Teclado na tela de toque**: sempre que o jogo pede um nome, a tela de
   baixo mostra um teclado com letras, maiúsculas/minúsculas, números e
   símbolos, ESPAÇO, apagar e OK.
@@ -35,8 +35,10 @@ controles) ele reutiliza para Kanto.
   tela de baixo em vez da de cima. Toque nele, ou aperte A ou B, para mostrar
   a página inteira de uma vez; toque numa página pronta para continuar. SKIP
   passa a conversa inteira, parando em qualquer pergunta.
-- **Mapa da região** na tela de toque (toque no nome do lugar), com a sua
-  posição.
+- **Mapa da região interativo** (MAP, ou toque no nome do lugar): Kanto ou
+  as ilhas Sevii, com a sua posição e as cidades já visitadas. Toque ou
+  arraste para ver o nome de qualquer cidade, rota ou caverna; HERE volta
+  para você, e o botão da região troca entre os mapas que você tem.
 - **Botões de batalha**: FIGHT, BAG, POKéMON e RUN, dispostos como em Black 2 e White 2, e depois os golpes, com
   cores por tipo e PP. O texto da batalha também fica ali: a tela de cima mostra só a batalha.
 - **HMs sem ensinar o golpe**: com o HM na mochila e a insígnia, Cut,

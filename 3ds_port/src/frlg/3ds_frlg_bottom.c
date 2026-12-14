@@ -54,6 +54,7 @@
 #include "3ds_input.h"
 #include "3ds_platform.h"
 #include "3ds_log.h"
+#include "constants/region_map_sections.h"
 
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
@@ -65,6 +66,8 @@ const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count);
 u8 CtrRegionMap_Locate(s16 *x, s16 *y);
 void CtrRegionMap_Art(u8 region, const u32 **tiles, const u32 **tilemap, const u16 **pal, u16 *colours,
                       const u32 **icon, const u16 **iconPal);
+u8 CtrRegionMap_Regions(void);
+void CtrRegionMap_Cells(u8 region, u8 *map, u8 *dungeon, u8 *mapType, u8 *dungeonType);
 
 #define W CTR_BOTTOM_WIDTH
 #define H CTR_BOTTOM_HEIGHT
@@ -602,6 +605,57 @@ static void DrawBattleBackdrop(void)
     memcpy(sCanvas, sBattleBack, sizeof(sCanvas));
 }
 
+/*
+ * Partial redraws. Each part of a screen (a button, a card, the header) owns
+ * a rectangle that no other part draws into, shadow and ring included, so
+ * one part is redrawn by putting the backdrop back under its rectangle and
+ * drawing it again; only the rectangles touched are sent.
+ */
+static int sDirtyX0, sDirtyY0, sDirtyX1, sDirtyY1;
+
+static void DirtyReset(void)
+{
+    sDirtyX0 = sDirtyY0 = 0x7FFF;
+    sDirtyX1 = sDirtyY1 = 0;
+}
+
+static void Dirty(int x, int y, int w, int h)
+{
+    int x1 = x + w, y1 = y + h;
+
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x1 > W) x1 = W;
+    if (y1 > H) y1 = H;
+    if (x >= x1 || y >= y1)
+        return;
+    if (x < sDirtyX0) sDirtyX0 = x;
+    if (y < sDirtyY0) sDirtyY0 = y;
+    if (x1 > sDirtyX1) sDirtyX1 = x1;
+    if (y1 > sDirtyY1) sDirtyY1 = y1;
+}
+
+static void Restore(int x, int y, int w, int h)
+{
+    int x1 = x + w, y1 = y + h;
+
+    if (!sBattleBackReady)
+        BuildBattleBackdrop();
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x1 > W) x1 = W;
+    if (y1 > H) y1 = H;
+    for (int cx = x; cx < x1; ++cx)
+        memcpy(&sCanvas[cx * H + (H - y1)], &sBattleBack[cx * H + (H - y1)], (size_t)(y1 - y) * sizeof(u16));
+    Dirty(x, y, w, h);
+}
+
+static void SendDirty(void)
+{
+    if (sDirtyX0 < sDirtyX1 && sDirtyY0 < sDirtyY1)
+        CtrBottom_BlitRect(sCanvas, sDirtyX0, sDirtyY0, sDirtyX1, sDirtyY1);
+}
+
 
 /* ── What the screen shows ─────────────────────────────────────────────── */
 
@@ -625,15 +679,21 @@ typedef struct
     u32 money;
     u8 playerName[PLAYER_NAME_LENGTH + 1];
     MonView party[PARTY_SIZE];
-    u8 enabled;  /* a bit per ACT_*: the menu would list it now */
+    u8 enabled;  /* a bit per ACT_*: the menu would list it now (ACT_POKEMON:
+                  * the MAP button, which took POKéMON's place) */
+    bool8 partyOn; /* the cards open the party */
     u8 pressed;  /* ACT_* under the finger, a pending request, or NO_ACTION */
     bool8 cardsPressed;
     u8 iconFrame;
     u8 screen;
     /* SCREEN_MAP */
-    u8 region;
-    s16 mapX, mapY;
+    u8 region;        /* the region shown */
+    u8 playerRegion;  /* the player's */
+    u8 regions;       /* how many the map can show */
+    s16 mapX, mapY;   /* the player's cell */
+    s16 curX, curY;   /* the cell picked, -1 for none */
     bool8 markerShown;
+    u8 mapPressed;    /* MAPB_* under the finger, or NO_ACTION */
     /* SCREEN_ACTIONS and SCREEN_MOVES */
     bool8 battleWaiting;  /* the player's menu takes input */
     u8 battlePressed;     /* 0-3, BATTLE_BACK, or NO_ACTION */
@@ -660,6 +720,11 @@ static u8 sRequestFrames;
 static u8 sBattleTap = NO_ACTION;
 static u8 sBattleTapFrames;
 static bool8 sShowMap;
+/* The map's own state: the region shown and the cell picked, set to the
+ * player's when it opens (sMapFresh). */
+static bool8 sMapFresh;
+static u8 sMapRegion;
+static s16 sCurX = -1, sCurY = -1;
 /* A tap on a printed message: A for the frame after it. */
 static bool8 sPressA;
 /* SKIP: the message runs to its end on its own, A after A, until it closes
@@ -1165,6 +1230,8 @@ static void ReadView(View *v)
         for (int a = 0; a < ACT_COUNT; ++a)
             if (CtrStartMenu_Has(a))
                 v->enabled |= 1 << a;
+        v->partyOn = (v->enabled >> ACT_POKEMON) & 1;
+        v->enabled |= 1 << ACT_POKEMON; /* MAP */
     }
     if (gMain.inBattle)
     {
@@ -1218,12 +1285,27 @@ static void ReadView(View *v)
         sRegion = CtrRegionMap_Locate(&sMapX, &sMapY);
     if (sShowMap && sMapX >= 0 && !v->talking)
     {
+        if (sMapFresh)
+        {
+            sMapFresh = FALSE;
+            sMapRegion = sRegion;
+            sCurX = sMapX;
+            sCurY = sMapY;
+        }
         v->screen = SCREEN_MAP;
-        v->region = sRegion;
+        v->region = sMapRegion;
+        v->playerRegion = sRegion;
+        v->regions = CtrRegionMap_Regions();
         v->mapX = sMapX;
         v->mapY = sMapY;
+        v->curX = sCurX;
+        v->curY = sCurY;
         v->markerShown = (sFrame / 24) & 1 ? FALSE : TRUE;
+        v->mapPressed = NO_ACTION;
         v->iconFrame = 0;
+        /* the menu's buttons don't show */
+        v->enabled = 0;
+        v->partyOn = FALSE;
     }
 }
 
@@ -1290,17 +1372,52 @@ static const Rect sActionRects[4] = {
 #define BACK_Y (MOVE_Y(2) + MOVE_H + 12)
 #define BACK_W (W - 80)
 #define BACK_H (H - 8 - BACK_Y)
-/* The map: the art's (16,16)-(224,160) at 1:1, CLOSE under it. */
+/* The map: the art's (16,16)-(224,160) at 1:1 on the left, the place
+ * picked under it, and HERE, the region and CLOSE down the right. The
+ * game's cells are 8x8, cell (0,0) at (32,32) of the art. */
 #define ART_X0 16
 #define ART_Y0 16
 #define ART_W 208
 #define ART_H 144
-#define MAP_X ((W - ART_W) / 2)
+#define MAP_X 8
 #define MAP_Y (HEADER_H + 8)
-#define CLOSE_X 110
-#define CLOSE_Y (MAP_Y + ART_H + 8)
-#define CLOSE_W 100
-#define CLOSE_H 30
+#define MAP_CELLS_W 22
+#define MAP_CELLS_H 15
+#define CELL_X(cx) (MAP_X - ART_X0 + 32 + 8 * (cx))
+#define CELL_Y(cy) (MAP_Y - ART_Y0 + 32 + 8 * (cy))
+#define INFO_X 4
+#define INFO_Y (MAP_Y + ART_H + 8)
+#define INFO_W (MAP_X + ART_W + 4 - INFO_X)
+#define INFO_H (H - 6 - INFO_Y)
+#define SIDE_X (INFO_X + INFO_W + 6)
+#define SIDE_W (W - 4 - SIDE_X)
+#define SIDE_H 44
+enum { MAPB_HERE, MAPB_REGION, MAPB_CLOSE, MAPB_COUNT };
+static const s16 sMapButtonY[MAPB_COUNT] = { MAP_Y - 4, MAP_Y + 48, H - 6 - SIDE_H };
+#define LEGEND_Y (MAP_Y + 104)
+#define LEGEND_H (sMapButtonY[MAPB_CLOSE] - 10 - LEGEND_Y)
+
+static u8 MapButtonAt(int x, int y)
+{
+    for (int b = 0; b < MAPB_COUNT; ++b)
+        if (x >= SIDE_X && x < SIDE_X + SIDE_W && y >= sMapButtonY[b] && y < sMapButtonY[b] + SIDE_H)
+            return b;
+    return NO_ACTION;
+}
+
+/* The cell under a point of the map, or FALSE outside it. */
+static bool8 MapCellAt(int x, int y, s16 *cx, s16 *cy)
+{
+    int ix = x - CELL_X(0), iy = y - CELL_Y(0);
+
+    if (x < MAP_X || x >= MAP_X + ART_W || y < MAP_Y || y >= MAP_Y + ART_H)
+        return FALSE;
+    ix = ix < 0 ? 0 : ix >> 3;
+    iy = iy < 0 ? 0 : iy >> 3;
+    *cx = ix >= MAP_CELLS_W ? MAP_CELLS_W - 1 : ix;
+    *cy = iy >= MAP_CELLS_H ? MAP_CELLS_H - 1 : iy;
+    return TRUE;
+}
 
 static u8 ActionAt(int x, int y)
 {
@@ -1482,7 +1599,7 @@ static const u8 *ButtonLabel(u8 action, const View *v)
     switch (action)
     {
     case ACT_POKEDEX: return gText_MenuPokedex;
-    case ACT_POKEMON: return gText_MenuPokemon;
+    case ACT_POKEMON: { static u8 map[4]; return Ascii("MAP", map, sizeof(map)); }
     case ACT_BAG: return gText_MenuBag;
     case ACT_PLAYER: return v->playerName;
     case ACT_SAVE: return gText_MenuSave;
@@ -1555,12 +1672,21 @@ static const u16 sTypeColours[NUMBER_OF_MON_TYPES] = {
     [TYPE_DRAGON]   = C565(0x70, 0x38, 0xF8), [TYPE_DARK]     = C565(0x70, 0x58, 0x48),
 };
 
-static void DrawActions(const View *v)
+/* The state an action's button is drawn in: lit, pressed, ringed. */
+static u8 ActionLook(const View *v, int i)
+{
+    bool8 on = v->battleWaiting;
+    bool8 down = on && v->battlePressed == i;
+    bool8 ring = on && i == v->actionCursor && !down;
+
+    return on | down << 1 | ring << 2;
+}
+
+static void DrawAction(const View *v, int i)
 {
     static const u16 colours[4] = {C_FIGHT, C_BAG, C_POKEMON, C_RUN};
     u8 buf[12];
 
-    for (int i = 0; i < 4; ++i)
     {
         const Rect *r = &sActionRects[i];
         bool8 on = v->battleWaiting;
@@ -1580,11 +1706,17 @@ static void DrawActions(const View *v)
     }
 }
 
-static void DrawMoves(const View *v)
+static void DrawActions(const View *v)
+{
+    for (int i = 0; i < 4; ++i)
+        DrawAction(v, i);
+}
+
+static void DrawMove(const View *v, int i)
 {
     u8 buf[24];
 
-    for (int i = 0; i < MAX_MON_MOVES; ++i)
+    do
     {
         int x = MOVE_X(i), y = MOVE_Y(i);
         u16 move = i < v->moveCount ? v->moves[i] : MOVE_NONE;
@@ -1596,7 +1728,7 @@ static void DrawMoves(const View *v)
         {
             FlatBox(x, y, MOVE_W, MOVE_H, BATTLE_RADIUS, C_BATTLE_EDGE, 10);
             FlatBox(x + 2, y + 2, MOVE_W - 4, MOVE_H - 4, BATTLE_RADIUS - 2, C_BATTLE_EMPTY, 10);
-            continue;
+            break;
         }
         type = gBattleMoves[move].type;
         colour = type < NUMBER_OF_MON_TYPES ? sTypeColours[type] : C_CANCEL;
@@ -1637,12 +1769,25 @@ static void DrawMoves(const View *v)
             DrawLabel(&sNormal, buf, x + MOVE_W - 14 - StrWidth(&sNormal, buf) / 2, y + MOVE_H - 30, 1,
                       v->pp[i] == 0 ? C_HP_RED : v->pp[i] * 4 <= v->maxPP[i] ? C_HP_YELLOW : fg, outline);
         }
-    }
+    } while (0);
+}
+
+static void DrawBack(const View *v)
+{
+    u8 buf[12];
+
     BattleButton(BACK_X, BACK_Y, BACK_W, BACK_H, C_CANCEL, TRUE, v->battlePressed == BATTLE_BACK,
                  v->moveCursor == BATTLE_BACK);
     DrawLabel(&sNormal, Ascii("CANCEL", buf, sizeof(buf)), BACK_X + BACK_W / 2,
               BACK_Y + (BACK_H - 26) / 2 + (v->battlePressed == BATTLE_BACK ? 2 : 0), 2, C_WHITE,
               Mix(C_CANCEL, C_BLACK, 5, 8));
+}
+
+static void DrawMoves(const View *v)
+{
+    for (int i = 0; i < MAX_MON_MOVES; ++i)
+        DrawMove(v, i);
+    DrawBack(v);
 }
 
 /* ── Region map ── */
@@ -1711,32 +1856,200 @@ static void LoadMapArt(u8 region)
     }
 }
 
-static void DrawMap(const View *v)
+/* The art under the map's window, column by column as the canvas is, and
+ * what is in each of the region's cells (CtrRegionMap_Cells). */
+static u16 sMapCols[ART_W * ART_H];
+static u8 sMapColsRegion = 0xFF;
+static u8 sCellMap[MAP_CELLS_W * MAP_CELLS_H], sCellDungeon[MAP_CELLS_W * MAP_CELLS_H];
+static u8 sCellMapType[MAP_CELLS_W * MAP_CELLS_H], sCellDungeonType[MAP_CELLS_W * MAP_CELLS_H];
+enum { MT_NONE, MT_ROUTE, MT_VISITED, MT_NEW };
+
+static void LoadMapCells(u8 region)
 {
-    u8 buf[12];
-
-    LoadMapArt(v->region);
-    Shadow(MAP_X - 4, MAP_Y - 4, ART_W + 8, ART_H + 8, 6, 3, 7);
-    FlatBox(MAP_X - 4, MAP_Y - 4, ART_W + 8, ART_H + 8, 6, C_CARD_RIM, 16);
-    FlatBox(MAP_X - 3, MAP_Y - 3, ART_W + 6, ART_H + 6, 5, C565(0xC8, 0xD4, 0xE0), 16);
-    for (int y = 0; y < ART_H; ++y)
-        for (int x = 0; x < ART_W; ++x)
-        {
-            u16 c = sMapArt[(ART_Y0 + y) * 240 + ART_X0 + x];
-
-            Put(MAP_X + x, MAP_Y + y, c ? c : C565(0xF8, 0xF8, 0xF0));
-        }
-    if (v->markerShown && v->mapX >= 0)
+    LoadMapArt(region);
+    if (sMapColsRegion != region)
     {
-        /* The game centres its cursor on (8x + 36, 8y + 36) of the art. */
-        int ox = MAP_X - ART_X0 + 8 * v->mapX + 36 - 8, oy = MAP_Y - ART_Y0 + 8 * v->mapY + 36 - 8;
+        for (int x = 0; x < ART_W; ++x)
+            for (int y = 0; y < ART_H; ++y)
+            {
+                u16 c = sMapArt[(ART_Y0 + y) * 240 + ART_X0 + x];
+
+                sMapCols[x * ART_H + (ART_H - 1 - y)] = c ? c : C565(0xF8, 0xF8, 0xF0);
+            }
+        sMapColsRegion = region;
+    }
+    CtrRegionMap_Cells(region, sCellMap, sCellDungeon, sCellMapType, sCellDungeonType);
+}
+
+/* The place a cell stands for: the town or route, else the cave on it. */
+static u8 CellPlace(int cx, int cy, u8 *type)
+{
+    int i = cy * MAP_CELLS_W + cx;
+
+    if (cx < 0 || cy < 0 || cx >= MAP_CELLS_W || cy >= MAP_CELLS_H)
+    {
+        *type = MT_NONE;
+        return MAPSEC_NONE;
+    }
+    if (sCellMap[i] != MAPSEC_NONE)
+    {
+        *type = sCellMapType[i];
+        return sCellMap[i];
+    }
+    *type = sCellDungeonType[i];
+    return sCellDungeon[i];
+}
+
+static void Ring(int x, int y, int w, int h, int t, u16 c)
+{
+    FillRect(x, y, w, t, c);
+    FillRect(x, y + h - t, w, t, c);
+    FillRect(x, y + t, t, h - 2 * t, c);
+    FillRect(x + w - t, y + t, t, h - 2 * t, c);
+}
+
+/* The art, the towns (a green dot: been there; grey: not yet), the place
+ * picked lit up with a ring on its cell, and the player blinking. Covers
+ * exactly the map's window. */
+static void DrawMapArt(const View *v)
+{
+    u8 type, picked = CellPlace(v->curX, v->curY, &type);
+
+    for (int x = 0; x < ART_W; ++x)
+        memcpy(&sCanvas[(MAP_X + x) * H + (H - (MAP_Y + ART_H))], &sMapCols[x * ART_H], ART_H * sizeof(u16));
+    for (int cy = 0; cy < MAP_CELLS_H; ++cy)
+        for (int cx = 0; cx < MAP_CELLS_W; ++cx)
+        {
+            int i = cy * MAP_CELLS_W + cx, x = CELL_X(cx), y = CELL_Y(cy);
+            u8 t = sCellMapType[i];
+
+            if (picked != MAPSEC_NONE && (sCellMap[i] == picked || (sCellMap[i] == MAPSEC_NONE && sCellDungeon[i] == picked)))
+                for (int px = 0; px < 8; ++px)
+                    for (int py = 0; py < 8; ++py)
+                        Put(x + px, y + py, Blend565(Get(x + px, y + py), C565(0xF8, 0x58, 0x30), 10));
+            if (t == MT_VISITED || t == MT_NEW)
+            {
+                /* one dot a town, on its top-left cell */
+                if ((cx > 0 && sCellMap[i - 1] == sCellMap[i]) || (cy > 0 && sCellMap[i - MAP_CELLS_W] == sCellMap[i]))
+                    continue;
+                FlatBox(x + 1, y + 1, 6, 6, 3, C_WHITE, 16);
+                FlatBox(x + 2, y + 2, 4, 4, 2, t == MT_VISITED ? C565(0x30, 0xB8, 0x58) : C565(0x88, 0x90, 0x98), 16);
+            }
+        }
+    if (v->curX >= 0)
+    {
+        int x = CELL_X(v->curX), y = CELL_Y(v->curY);
+
+        Ring(x - 4, y - 4, 16, 16, 1, C565(0x40, 0x10, 0x08));
+        Ring(x - 3, y - 3, 14, 14, 2, C_WHITE);
+    }
+    if (v->markerShown && v->mapX >= 0 && v->region == v->playerRegion)
+    {
+        /* The game centres its icon on the middle of the cell. */
+        int ox = CELL_X(v->mapX) - 4, oy = CELL_Y(v->mapY) - 4;
 
         for (int y = 0; y < 16; ++y)
             for (int x = 0; x < 16; ++x)
                 if (sPlayerIcon[y * 16 + x])
                     Put(ox + x, oy + y, sPlayerIcon[y * 16 + x]);
     }
-    LabelButton(CLOSE_X, CLOSE_Y, CLOSE_W, CLOSE_H, C_CANCEL, TRUE, FALSE, Ascii("CLOSE", buf, sizeof(buf)));
+}
+
+/* A tag: white text on a coloured pill. Returns its width. */
+static int DrawTag(int x, int y, const char *text, u16 colour)
+{
+    u8 buf[24];
+    int w = StrWidth(&sSmall, Ascii(text, buf, sizeof(buf))) + 12;
+
+    FlatBox(x, y, w, 15, 7, Mix(colour, C_WHITE, 1, 3), 16);
+    FlatBox(x + 1, y + 1, w - 2, 13, 6, colour, 16);
+    DrawLabel(&sSmall, buf, x + w / 2, y + 1, 1, C_WHITE, Mix(colour, C_BLACK, 1, 2));
+    return w;
+}
+
+/* Under the map: the place picked, large, and what it is. */
+static void DrawMapInfo(const View *v)
+{
+    u8 name[32], type, place = CellPlace(v->curX, v->curY, &type);
+    int x = INFO_X, y = INFO_Y;
+
+    Shadow(x, y, INFO_W, INFO_H, 8, 2, 6);
+    FlatBox(x, y, INFO_W, INFO_H, 8, C_CARD_RIM, 16);
+    SoftBox(x + 1, y + 1, INFO_W - 2, INFO_H - 2, 7, C565(0x48, 0x56, 0x6C), C565(0x36, 0x42, 0x54),
+            C565(0x2C, 0x36, 0x46), C565(0x22, 0x2A, 0x36), 16);
+    if (place == MAPSEC_NONE)
+    {
+        DrawLabel(&sNormal, Ascii("Tap a place on the map", name, sizeof(name)), x + INFO_W / 2, y + (INFO_H - 14) / 2,
+                  1, C565(0x98, 0xA8, 0xC0), C565(0x22, 0x2A, 0x36));
+        return;
+    }
+    GetMapName(name, place, 0);
+    if (StrWidth(&sSmall, name) * 2 <= INFO_W - 20)
+        DrawLabel(&sSmall, name, x + 10 + StrWidth(&sSmall, name), y + 4, 2, C_WHITE, C565(0x10, 0x18, 0x28));
+    else
+        DrawLabel(&sNormal, name, x + 10 + StrWidth(&sNormal, name) / 2, y + 9, 1, C_WHITE, C565(0x10, 0x18, 0x28));
+    {
+        int i = v->curY * MAP_CELLS_W + v->curX, tx = x + 10, ty = y + INFO_H - 20;
+        u8 cave = sCellDungeon[i];
+        bool8 here = v->region == v->playerRegion && (place == v->mapSec || cave == v->mapSec
+                     || (v->curX == v->mapX && v->curY == v->mapY));
+
+        if (here)
+            tx += DrawTag(tx, ty, "YOU ARE HERE", C_FIGHT) + 6;
+        else if (type == MT_VISITED)
+            tx += DrawTag(tx, ty, "VISITED", C565(0x30, 0xA0, 0x50)) + 6;
+        else if (type == MT_NEW)
+            tx += DrawTag(tx, ty, "NOT VISITED", C_CANCEL) + 6;
+        else
+            tx += DrawTag(tx, ty, "ROUTE", C_RUN) + 6;
+        /* a cave or building on a town or route: its name after the tag */
+        if (cave != MAPSEC_NONE && cave != place)
+        {
+            GetMapName(name, cave, 0);
+            DrawStr(&sSmall, name, tx, ty + 1, C565(0xD8, 0xE4, 0xF0), C565(0x22, 0x2A, 0x36));
+        }
+    }
+}
+
+static const char *const sRegionNames[] = { "KANTO", "ISLES 1-3", "ISLES 4-5", "ISLES 6-7" };
+
+static void DrawMapButton(const View *v, u8 b)
+{
+    static const u16 colours[MAPB_COUNT] = { C_FIGHT, C_RUN, C_CANCEL };
+    static const char *const labels[MAPB_COUNT] = { "HERE", NULL, "CLOSE" };
+    u8 buf[16];
+    bool8 on = b != MAPB_REGION || v->regions > 1;
+
+    LabelButton(SIDE_X, sMapButtonY[b], SIDE_W, SIDE_H, colours[b], on, on && v->mapPressed == b,
+                Ascii(b == MAPB_REGION ? sRegionNames[v->region & 3] : labels[b], buf, sizeof(buf)));
+}
+
+static void DrawMapLegend(void)
+{
+    u8 buf[16];
+    int x = SIDE_X, y = LEGEND_Y;
+
+    FlatBox(x, y, SIDE_W, LEGEND_H, 8, C_BATTLE_EDGE, 9);
+    FlatBox(x + 2, y + 2, SIDE_W - 4, LEGEND_H - 4, 6, C_BATTLE_EMPTY, 9);
+    FlatBox(x + 9, y + 9, 8, 8, 4, C_WHITE, 16);
+    FlatBox(x + 10, y + 10, 6, 6, 3, C565(0x30, 0xB8, 0x58), 16);
+    DrawStr(&sSmall, Ascii("Visited", buf, sizeof(buf)), x + 22, y + 7, C_WHITE, C_WHITE_SHADOW);
+    FlatBox(x + 9, y + LEGEND_H - 17, 8, 8, 4, C_WHITE, 16);
+    FlatBox(x + 10, y + LEGEND_H - 16, 6, 6, 3, C565(0x88, 0x90, 0x98), 16);
+    DrawStr(&sSmall, Ascii("Not yet", buf, sizeof(buf)), x + 22, y + LEGEND_H - 19, C_WHITE, C_WHITE_SHADOW);
+}
+
+static void DrawMap(const View *v)
+{
+    LoadMapCells(v->region);
+    Shadow(MAP_X - 4, MAP_Y - 4, ART_W + 8, ART_H + 8, 6, 3, 7);
+    FlatBox(MAP_X - 4, MAP_Y - 4, ART_W + 8, ART_H + 8, 6, C_CARD_RIM, 16);
+    FlatBox(MAP_X - 3, MAP_Y - 3, ART_W + 6, ART_H + 6, 5, C565(0xC8, 0xD4, 0xE0), 16);
+    DrawMapArt(v);
+    DrawMapInfo(v);
+    for (int b = 0; b < MAPB_COUNT; ++b)
+        DrawMapButton(v, b);
+    DrawMapLegend();
 }
 
 /* Before a game is under way (intro, title, the professor): a Poké Ball. */
@@ -2389,6 +2702,12 @@ static void UpdateBands(bool8 battle)
 
 /* ── Touch ─────────────────────────────────────────────────────────────── */
 
+static void OpenMap(void)
+{
+    sShowMap = TRUE;
+    sMapFresh = TRUE;
+}
+
 static void Request(u8 action)
 {
     sRequest = action;
@@ -2421,20 +2740,36 @@ static void Released(const View *v, int x, int y)
             break;
         }
         hit = ButtonAt(x, y);
-        if (hit != NO_ACTION && ((v->enabled >> hit) & 1))
+        if (hit == ACT_POKEMON && ((v->enabled >> hit) & 1))
+            OpenMap();
+        else if (hit != NO_ACTION && ((v->enabled >> hit) & 1))
             Request(hit);
-        else if (CardsAt(x, y) && ((v->enabled >> ACT_POKEMON) & 1) && gPlayerPartyCount)
+        else if (CardsAt(x, y) && v->partyOn && gPlayerPartyCount)
             Request(ACT_POKEMON);
         else if (HeaderAt(x, y))
-            sShowMap = TRUE;
+            OpenMap();
         break;
     case SCREEN_KEYBOARD:
         KeyboardTap(v, x, y);
         break;
     case SCREEN_MAP:
-        if (HeaderAt(x, y) || Inside(x, y, CLOSE_X, CLOSE_Y, CLOSE_W, CLOSE_H)
-         || Inside(x, y, MAP_X, MAP_Y, ART_W, ART_H))
+        hit = MapButtonAt(x, y);
+        if (hit == MAPB_CLOSE || HeaderAt(x, y))
             sShowMap = FALSE;
+        else if (hit == MAPB_HERE)
+        {
+            sMapRegion = v->playerRegion;
+            sCurX = v->mapX;
+            sCurY = v->mapY;
+        }
+        else if (hit == MAPB_REGION && v->regions > 1)
+        {
+            sMapRegion = (sMapRegion + 1) % v->regions;
+            if (sMapRegion == v->playerRegion)
+                sCurX = v->mapX, sCurY = v->mapY;
+            else
+                sCurX = sCurY = -1;
+        }
         break;
     case SCREEN_ACTIONS:
         hit = ActionAt(x, y);
@@ -2491,7 +2826,16 @@ static void HandleTouch(View *v)
             if (v->talking || sTouchForMessage)
                 break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
-            v->cardsPressed = CardsAt(sTouchX, sTouchY) && ((v->enabled >> ACT_POKEMON) & 1);
+            v->cardsPressed = CardsAt(sTouchX, sTouchY) && v->partyOn;
+            break;
+        case SCREEN_MAP:
+            /* The finger picks the cell under it, and drags the pick along. */
+            if (MapCellAt(sTouchX, sTouchY, &sCurX, &sCurY))
+            {
+                v->curX = sCurX;
+                v->curY = sCurY;
+            }
+            v->mapPressed = MapButtonAt(sTouchX, sTouchY);
             break;
         case SCREEN_KEYBOARD:
             v->keyDown = KeyAt(sTouchX, sTouchY);
@@ -2504,7 +2848,9 @@ static void HandleTouch(View *v)
             break;
         }
     }
-    if (sRequest != NO_ACTION)
+    if (sRequest == ACT_POKEMON)
+        v->cardsPressed = v->screen == SCREEN_FIELD; /* the cards asked for the party */
+    else if (sRequest != NO_ACTION)
     {
         v->pressed = sRequest;
         /* Hold it lit until the field takes it. */
@@ -2544,6 +2890,154 @@ void CtrBottom_Init(void)
 {
     LoadFonts();
     sDirty = TRUE;
+}
+
+/* The rectangles each part owns (see Restore). */
+#define CARD_RECT(i) CARD_X(i), CARD_Y(i), CARD_W + 1, CARD_H + 2
+#define BUTTON_RECT(a) BUTTON_X(a), BUTTON_Y(a), BUTTON_W + 1, BUTTON_H + 3
+#define ACTION_RECT(i) sActionRects[i].x - 4, sActionRects[i].y - 4, sActionRects[i].w + 9, sActionRects[i].h + 8
+#define MOVE_RECT(i) MOVE_X(i) - 4, MOVE_Y(i) - 4, MOVE_W + 8, MOVE_H + 8
+#define BACK_RECT BACK_X - 4, BACK_Y - 4, BACK_W + 8, BACK_H + 8
+#define MAPB_RECT(b) SIDE_X, sMapButtonY[b], SIDE_W + 1, SIDE_H + 3
+
+static u8 MoveLook(const View *v, int i)
+{
+    bool8 down = v->battlePressed == i;
+
+    return down | (i == v->moveCursor && !down) << 1;
+}
+
+/* Redraws only the parts of the screen whose look has changed since it was
+ * last drawn, and sends them; FALSE when it takes a full redraw (another
+ * screen, the message, something no part covers). */
+static bool8 RedrawParts(void)
+{
+    const View *a = &sShown, *b = &sView;
+    View same = sView;
+
+    if (sDirty || a->screen != b->screen || a->talking || b->talking || !a->inGame || !b->inGame)
+        return FALSE;
+    DirtyReset();
+    switch (b->screen)
+    {
+    case SCREEN_FIELD:
+        same.mapSec = a->mapSec;
+        same.hours = a->hours;
+        same.minutes = a->minutes;
+        same.money = a->money;
+        memcpy(same.playerName, a->playerName, sizeof(same.playerName));
+        memcpy(same.party, a->party, sizeof(same.party));
+        same.enabled = a->enabled;
+        same.partyOn = a->partyOn;
+        same.pressed = a->pressed;
+        same.cardsPressed = a->cardsPressed;
+        same.iconFrame = a->iconFrame;
+        if (memcmp(&same, a, sizeof(same)) != 0)
+            return FALSE;
+        if (a->mapSec != b->mapSec || a->hours != b->hours || a->minutes != b->minutes || a->money != b->money)
+        {
+            Restore(0, 0, W, HEADER_H + 2);
+            DrawHeader(b);
+        }
+        for (int i = 0; i < PARTY_SIZE; ++i)
+        {
+            bool8 was = a->cardsPressed && a->party[i].species != SPECIES_NONE;
+            bool8 is = b->cardsPressed && b->party[i].species != SPECIES_NONE;
+
+            if (memcmp(&a->party[i], &b->party[i], sizeof(MonView)) != 0 || was != is)
+            {
+                Restore(CARD_RECT(i));
+                DrawCard(i, &b->party[i], b->iconFrame, is);
+            }
+            else if (a->iconFrame != b->iconFrame && b->party[i].species != SPECIES_NONE)
+            {
+                DrawCardIcon(i, &b->party[i], b->iconFrame);
+                Dirty(CARD_X(i) + 3, CARD_Y(i) + 2, ICON_UNDER, ICON_UNDER);
+            }
+        }
+        for (int act = 0; act < ACT_COUNT; ++act)
+        {
+            bool8 onA = (a->enabled >> act) & 1, onB = (b->enabled >> act) & 1;
+
+            if (onA != onB || (onA && (a->pressed == act) != (b->pressed == act))
+             || (act == ACT_PLAYER && memcmp(a->playerName, b->playerName, sizeof(a->playerName)) != 0))
+            {
+                Restore(BUTTON_RECT(act));
+                DrawButton(act, b);
+            }
+        }
+        break;
+    case SCREEN_ACTIONS:
+        same.messageHash = a->messageHash;
+        same.iconFrame = a->iconFrame;
+        same.battleWaiting = a->battleWaiting;
+        same.battlePressed = a->battlePressed;
+        same.actionCursor = a->actionCursor;
+        if (memcmp(&same, a, sizeof(same)) != 0)
+            return FALSE;
+        if (a->messageHash != b->messageHash)
+        {
+            DrawBattleMessage();
+            Dirty(0, 0, W, BATTLE_MSG_Y + BATTLE_MSG_H + 4);
+        }
+        for (int i = 0; i < 4; ++i)
+            if (ActionLook(a, i) != ActionLook(b, i))
+            {
+                Restore(ACTION_RECT(i));
+                DrawAction(b, i);
+            }
+        break;
+    case SCREEN_MOVES:
+        same.battleWaiting = a->battleWaiting;
+        same.battlePressed = a->battlePressed;
+        same.moveCursor = a->moveCursor;
+        if (memcmp(&same, a, sizeof(same)) != 0)
+            return FALSE;
+        for (int i = 0; i < MAX_MON_MOVES; ++i)
+            if (i < b->moveCount && MoveLook(a, i) != MoveLook(b, i))
+            {
+                Restore(MOVE_RECT(i));
+                DrawMove(b, i);
+            }
+        if (MoveLook(a, BATTLE_BACK) != MoveLook(b, BATTLE_BACK))
+        {
+            Restore(BACK_RECT);
+            DrawBack(b);
+        }
+        break;
+    case SCREEN_MAP:
+        same.curX = a->curX;
+        same.curY = a->curY;
+        same.mapX = a->mapX;
+        same.mapY = a->mapY;
+        same.markerShown = a->markerShown;
+        same.mapPressed = a->mapPressed;
+        if (memcmp(&same, a, sizeof(same)) != 0)
+            return FALSE;
+        if (a->curX != b->curX || a->curY != b->curY || a->mapX != b->mapX || a->mapY != b->mapY
+         || a->markerShown != b->markerShown)
+        {
+            DrawMapArt(b);
+            Dirty(MAP_X, MAP_Y, ART_W, ART_H);
+        }
+        if (a->curX != b->curX || a->curY != b->curY || a->mapX != b->mapX || a->mapY != b->mapY)
+        {
+            Restore(INFO_X, INFO_Y, INFO_W + 1, INFO_H + 2);
+            DrawMapInfo(b);
+        }
+        for (int m = 0; m < MAPB_COUNT; ++m)
+            if ((a->mapPressed == m) != (b->mapPressed == m))
+            {
+                Restore(MAPB_RECT(m));
+                DrawMapButton(b, m);
+            }
+        break;
+    default:
+        return FALSE;
+    }
+    sShown = sView;
+    SendDirty();
+    return TRUE;
 }
 
 static void FrameBody(void);
@@ -2612,41 +3106,14 @@ static void FrameBody(void)
             return;
         }
     }
-    /* Only the party icons' animation frame has changed (every 16 frames):
-     * the cards alone are redrawn and sent, not the whole panel, which an Old
-     * 3DS took 9 ms over. */
-    /* In a battle, only the text has changed: the box alone. */
-    if (!sDirty && sView.screen == SCREEN_ACTIONS && sShown.screen == SCREEN_ACTIONS)
+    /* Only some parts have changed (a button pressed, an icon's frame, the
+     * text in a battle, the pick on the map): they alone are redrawn. */
     {
-        View same = sView;
+        uint64_t t0 = CtrPlatform_Ticks();
 
-        same.messageHash = sShown.messageHash;
-        same.iconFrame = sShown.iconFrame;
-        if (memcmp(&same, &sShown, sizeof(same)) == 0)
+        if (RedrawParts())
         {
-            bool8 text = sView.messageHash != sShown.messageHash;
-
-            sShown = sView;
-            if (text)
-            {
-                DrawBattleMessage();
-                CtrBottom_BlitRect(sCanvas, 0, 0, W, BATTLE_MSG_Y + BATTLE_MSG_H + 4);
-            }
-            return;
-        }
-    }
-    if (!sDirty && !sView.talking && sView.screen == sShown.screen && sView.screen == SCREEN_FIELD)
-    {
-        View same = sView;
-
-        same.iconFrame = sShown.iconFrame;
-        if (memcmp(&same, &sShown, sizeof(same)) == 0)
-        {
-            sShown = sView;
-            for (int i = 0; i < PARTY_SIZE; ++i)
-                if (sView.party[i].species != SPECIES_NONE)
-                    DrawCardIcon(i, &sView.party[i], sView.iconFrame);
-            CtrBottom_BlitRect(sCanvas, 0, CARD_Y(0), W, CARDS_BOTTOM);
+            sDrawMs = CtrPlatform_TickMs(CtrPlatform_Ticks() - t0);
             return;
         }
     }

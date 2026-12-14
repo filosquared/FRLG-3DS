@@ -23,6 +23,12 @@
   POKéMON along the bottom, in yellow, blue and green, on a dark backdrop.
   FIGHT turns them into four glossy move buttons in their type's colour,
   with the type and PP, and a CANCEL bar.
+- An interactive region map in the POKéMON button's place (the party cards
+  open the party): tap or drag to see any town, route or cave by name, with
+  where you are, the towns you have been to, HERE and a switch between the
+  Kanto and Sevii maps you have.
+- Smoother still: a press on a button, a pick on the map or a new line of
+  battle text redraws only that part of the touch screen.
 - Smoother play on the Old 3DS: the touch screen is drawn much faster
   (cached text boxes and icon backgrounds, a faster blend for the rounded
   corners and shadows, and no redraws for values that do not show), so it
