@@ -107,5 +107,17 @@ does at power-on: Oak's speech uses BG2 without setting it.
 
 1. Play further (Viridian City, the Parcel) in Azahar, and try it on hardware.
    A new game plays in Azahar to the rival battle in Oak's lab and back.
-2. Widescreen field view.
+2. Widescreen field view. The stage is the GBA's 240x160 at 1.5x, 360 of the
+   top screen's 400 pixels; filling the width at that zoom is ~13 GBA pixels
+   a side, already past the field's 256-pixel (32-column) tilemap. The
+   Emerald build's field is the real thing: the game laid out at
+   `DISPLAY_WIDTH` 400 and shown 1:1 (25x15 metatiles), with a 64-column
+   tilemap ring and the camera stopping at a map's edge (`field_camera.c`,
+   `fieldmap.c`), map objects spawned for the wider view
+   (`event_object_movement.c`, `3ds_field_view.c`), weather and field
+   effects covering it, and every menu centred in the wider screen. For
+   FireRed that is a stage of its own: port those `0005-port-hooks.patch`
+   hunks to pokefirered's (near-identical) field code, switch the field to the
+   compositor's overworld path (`CtrGame_IsOverworld`), then centre the menus
+   one at a time.
 3. Bring Emerald features over one at a time.
