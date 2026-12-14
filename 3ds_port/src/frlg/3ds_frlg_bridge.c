@@ -50,10 +50,13 @@ void CtrEmu_EndVBlank(void)
     REG_VCOUNT = 0;
 }
 
+/* A tap on the touch screen's message box, as an A press. */
+u16 CtrBottom_ExtraKeys(void);
+
 u16 Platform_GetKeyInput(void)
 {
     const CtrInput *input = CtrInput_Get();
-    u16 held = input->held;
+    u16 held = input->held | CtrBottom_ExtraKeys();
 
     /* Y is the 3DS's own SELECT, as in the Emerald build. */
     if (input->physicalHeld & CTR_KEY_Y)

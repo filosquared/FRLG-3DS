@@ -843,7 +843,7 @@ index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295
          DestroyTask(taskId);
          return TRUE;
 diff --git a/src/bg.c b/src/bg.c
-index aa11ae01f87242edecc5656bb6649b04e319357a..d14674db8370b5f275c92a387e7ae68c05bc00ba 100644
+index aa11ae01f87242edecc5656bb6649b04e319357a..c709f1cd7bbdd83fac12dcfabbacfcb9f0d50e7c 100644
 --- a/src/bg.c
 +++ b/src/bg.c
 @@ -494,6 +494,11 @@ bool8 IsDma3ManagerBusyWithBgCopy(void)
@@ -858,7 +858,39 @@ index aa11ae01f87242edecc5656bb6649b04e319357a..d14674db8370b5f275c92a387e7ae68c
      for (i = 0; i < 0x80; i++)
      {
          u8 div = i / 0x20;
-@@ -1207,8 +1212,10 @@ bool32 IsInvalidBg32(u8 bg)
+@@ -844,6 +849,12 @@ void CopyToBgTilemapBuffer(u8 bg, const void *src, u16 mode, u16 destOffset)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++bool8 CtrMessage_OnlyOnBottom(void);
++void CtrMessage_MaskTilemap(u16 *tilemap);
++static u16 sCtrMaskedTilemap[32 * 32 * 4];
++#endif
++
+ void CopyBgTilemapBufferToVram(u8 bg)
+ {
+     u16 sizeToLoad;
+@@ -862,6 +873,18 @@ void CopyBgTilemapBufferToVram(u8 bg)
+                 sizeToLoad = 0;
+                 break;
+         }
++#ifdef PLATFORM_3DS
++        /* The field's message box is shown on the touch screen instead: the
++         * top screen gets the tilemap without it (the game's own copy keeps
++         * it). The copy is queued, so it lives on. */
++        if (bg == 0 && sizeToLoad <= sizeof(sCtrMaskedTilemap) && CtrMessage_OnlyOnBottom())
++        {
++            memcpy(sCtrMaskedTilemap, sGpuBgConfigs2[bg].tilemap, sizeToLoad);
++            CtrMessage_MaskTilemap(sCtrMaskedTilemap);
++            LoadBgVram(bg, sCtrMaskedTilemap, sizeToLoad, 0, 2);
++            return;
++        }
++#endif
+         LoadBgVram(bg, sGpuBgConfigs2[bg].tilemap, sizeToLoad, 0, 2);
+     }
+ }
+@@ -1207,8 +1230,10 @@ bool32 IsInvalidBg32(u8 bg)
  
  bool32 IsTileMapOutsideWram(u8 bg)
  {
@@ -6851,6 +6883,72 @@ index f3eef07ce6dea8269980a5ecfdd6902c1c9c13d2..368c9af5a1927d9268ea53c385863fa7
  static s32 GetGlyphWidth_Small(u16 glyphId, bool32 isJapanese)
  {
      if (isJapanese == TRUE)
+diff --git a/src/text_printer.c b/src/text_printer.c
+index e425ccb181b52d1f0827785e76c1793c2b2d693d..22e29d2ff34caf880c69c26e16a38e7daf59b594 100644
+--- a/src/text_printer.c
++++ b/src/text_printer.c
+@@ -112,6 +112,41 @@ bool16 AddTextPrinter(struct TextPrinterTemplate *textSubPrinter, u8 speed, void
+     return TRUE;
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * Skipping text on the 3DS: A or B while a page prints (where the game lets
++ * them speed it up), or a tap on the touch screen's message box, prints the
++ * rest of the page at once. The printer stops where it would wait for the
++ * player or finish, so the page still waits for A as usual.
++ */
++static bool8 sCtrSkipPage[NUM_TEXT_PRINTERS];
++
++void CtrText_SkipPage(u8 id)
++{
++    if (id < NUM_TEXT_PRINTERS)
++        sCtrSkipPage[id] = TRUE;
++}
++
++bool8 CtrText_IsPrinting(u8 id)
++{
++    return id < NUM_TEXT_PRINTERS && sTextPrinters[id].active
++        && sTextPrinters[id].state == RENDER_STATE_HANDLE_CHAR;
++}
++
++static u16 CtrText_RunToPageEnd(struct TextPrinter *printer, u16 renderCmd)
++{
++    int guard = 4096;
++
++    while (renderCmd != RENDER_FINISH && printer->state == RENDER_STATE_HANDLE_CHAR && --guard > 0)
++    {
++        printer->delayCounter = 0;
++        renderCmd = RenderFont(printer);
++    }
++    CopyWindowToVram(printer->printerTemplate.windowId, COPYWIN_GFX);
++    return renderCmd;
++}
++#endif
++
+ void RunTextPrinters(void)
+ {
+     int i;
+@@ -120,7 +155,19 @@ void RunTextPrinters(void)
+     {
+         if (sTextPrinters[i].active)
+         {
++#ifdef PLATFORM_3DS
++            /* Only a page already printing: A on a finished page turns it. */
++            bool8 skip = sTextPrinters[i].state == RENDER_STATE_HANDLE_CHAR
++                && (sCtrSkipPage[i] || (gTextFlags.canABSpeedUpPrint && JOY_NEW(A_BUTTON | B_BUTTON)));
++            u16 renderCmd;
++
++            sCtrSkipPage[i] = FALSE;
++            renderCmd = RenderFont(&sTextPrinters[i]);
++            if (skip)
++                renderCmd = CtrText_RunToPageEnd(&sTextPrinters[i], renderCmd);
++#else
+             u16 renderCmd = RenderFont(&sTextPrinters[i]);
++#endif
+             switch (renderCmd)
+             {
+             case RENDER_PRINT:
 diff --git a/src/trainer_card.c b/src/trainer_card.c
 index ab959d6c45b89fed49fa1db3fb970e0d40044c30..c23295f26bbc0e9dcb61ac30a805eb8437fee45a 100644
 --- a/src/trainer_card.c

@@ -3,7 +3,10 @@
 ## FRLG 3DS — unreleased
 
 - Dialogue on the touch screen: while someone talks in the field, the message
-  box is shown on the bottom screen as well, in place of the buttons.
+  box is shown on the bottom screen instead of the top one, in place of the
+  buttons.
+- Skippable text: A or B, or a tap on the box, prints the rest of a page at
+  once; a tap on a printed page goes on.
 
 ## FRLG 3DS 0.1.0 — 2026-12-14
 

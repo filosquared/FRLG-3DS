@@ -29,7 +29,9 @@ controles) ele reutiliza para Kanto.
   dinheiro, sua equipe e botões para POKéDEX, POKéMON, BAG, cartão de
   treinador, SAVE e OPTION.
 - **Diálogos na tela de toque**: quando alguém fala, a caixa de texto
-  aparece também na tela de baixo, escrevendo junto com a de cima.
+  aparece na tela de baixo em vez da de cima. Toque nela, ou aperte A ou B,
+  para mostrar a página inteira de uma vez; toque numa página pronta para
+  continuar.
 - **Mapa da região** na tela de toque (toque no nome do lugar), com a sua
   posição.
 - **Botões de batalha**: FIGHT, BAG, POKéMON e RUN, e depois os golpes, com

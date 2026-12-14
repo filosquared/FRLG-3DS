@@ -44,6 +44,9 @@
 #include "quest_log.h"
 #include "window.h"
 #include "bg.h"
+#include "menu.h"
+#include "new_menu_helpers.h"
+#include "text.h"
 #include "3ds_bottom.h"
 #include "3ds_input.h"
 
@@ -375,6 +378,10 @@ static u8 sRequestFrames;
 static u8 sBattleTap = NO_ACTION;
 static u8 sBattleTapFrames;
 static bool8 sShowMap;
+/* A tap on a printed message: A for the frame after it. */
+static bool8 sPressA;
+/* What CtrMessage_OnlyOnBottom last said: BG0 is sent again when it changes. */
+static bool8 sOnlyOnBottom;
 /* Where the player was last seen on the map: kept while in a battle or a
  * menu, which have no map position of their own. */
 static u8 sRegion;
@@ -414,6 +421,9 @@ static void ReadParty(View *v)
     }
 }
 
+void CtrText_SkipPage(u8 id);
+bool8 CtrText_IsPrinting(u8 id);
+
 /* ── The message box ───────────────────────────────────────────────────── */
 
 /*
@@ -423,27 +433,73 @@ static void ReadParty(View *v)
  * screen. It counts as up while its tiles are in BG0's tilemap: the game puts
  * them there when a message opens and clears them when it closes. Not during
  * the "Previously on your quest" replay, whose boxes are the replay's own.
+ * The top screen doesn't show the box (CtrMessage_OnlyOnBottom); a tap on it
+ * here finishes the page or, once it is printed, presses A.
  */
 #define MSG_TILES_W 26
 #define MSG_TILES_H 4
 #define MSG_W (MSG_TILES_W * 8)
 #define MSG_H (MSG_TILES_H * 8)
 
-static const struct Window *MessageWindow(void)
+/* Window 0 is the field's standard text box: in the field, out of battle and
+ * out of the quest log replay. */
+static const struct Window *FieldMessageWindow(void)
 {
     const struct Window *win = &gWindows[0];
-    const u16 *tilemap;
 
     if (gMain.callback1 != CB1_Overworld || gMain.inBattle || QL_IS_PLAYBACK_STATE || win->tileData == NULL
      || win->window.bg != 0 || win->window.width != MSG_TILES_W || win->window.height != MSG_TILES_H)
         return NULL;
-    tilemap = GetBgTilemapBuffer(0);
-    /* its first tile, as PutWindowTilemap puts it; a cleared box holds the
-     * clear tile instead */
-    if (tilemap == NULL
+    return win;
+}
+
+/* The box is up: its first tile is in BG0's tilemap, as PutWindowTilemap puts
+ * it; a cleared box holds the clear tile instead. */
+static const struct Window *MessageWindow(void)
+{
+    const struct Window *win = FieldMessageWindow();
+    const u16 *tilemap = GetBgTilemapBuffer(0);
+
+    if (win == NULL || tilemap == NULL
      || (tilemap[win->window.tilemapTop * 32 + win->window.tilemapLeft] & 0x3FF) != win->window.baseBlock)
         return NULL;
     return win;
+}
+
+/*
+ * The message box is shown on this screen only: bg.c's
+ * CopyBgTilemapBufferToVram asks, and sends the top screen a copy of BG0's
+ * tilemap without the box and its frame (new_menu_helpers.c's dialogue frame:
+ * two tiles left and right of the text, one above and below).
+ */
+/* Another window on BG0 besides the box (YES/NO, a list, the money box): A
+ * there would choose something, so a tap leaves it to the buttons. */
+static bool8 OtherWindowsUp(void)
+{
+    for (int i = 1; i < WINDOWS_MAX; ++i)
+        if (gWindows[i].tileData != NULL && gWindows[i].window.bg == 0)
+            return TRUE;
+    return FALSE;
+}
+
+bool8 CtrMessage_OnlyOnBottom(void)
+{
+    return FieldMessageWindow() != NULL;
+}
+
+void CtrMessage_MaskTilemap(u16 *tilemap)
+{
+    const struct Window *win = &gWindows[0];
+    int x0 = win->window.tilemapLeft - 2, x1 = win->window.tilemapLeft + MSG_TILES_W + 2;
+    int y0 = win->window.tilemapTop - 1, y1 = win->window.tilemapTop + MSG_TILES_H + 1;
+
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > 32) x1 = 32;
+    if (y1 > 32) y1 = 32;
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x)
+            tilemap[y * 32 + x] = 0;
 }
 
 static u32 MessageHash(const struct Window *win)
@@ -514,7 +570,7 @@ static void ReadView(View *v)
     /* Only where the game could open its own map: the field, free. */
     if (sShowMap && FieldIsFree())
         sRegion = CtrRegionMap_Locate(&sMapX, &sMapY);
-    if (sShowMap && sMapX >= 0)
+    if (sShowMap && sMapX >= 0 && !v->talking)
     {
         v->screen = SCREEN_MAP;
         v->region = sRegion;
@@ -1187,6 +1243,17 @@ static void Released(const View *v, int x, int y)
     switch (v->screen)
     {
     case SCREEN_FIELD:
+        if (v->talking)
+        {
+            if (Inside(x, y, MSG_BOX_X, MSG_BOX_Y, MSG_BOX_W, MSG_BOX_H))
+            {
+                if (CtrText_IsPrinting(0))
+                    CtrText_SkipPage(0);
+                else if (!OtherWindowsUp())
+                    sPressA = TRUE;
+            }
+            break;
+        }
         hit = ButtonAt(x, y);
         if (hit != NO_ACTION && ((v->enabled >> hit) & 1))
             Request(hit);
@@ -1233,6 +1300,8 @@ static void HandleTouch(View *v)
         switch (v->screen)
         {
         case SCREEN_FIELD:
+            if (v->talking)
+                break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
             v->cardsPressed = CardsAt(sTouchX, sTouchY) && ((v->enabled >> ACT_POKEMON) & 1);
             break;
@@ -1255,6 +1324,14 @@ static void HandleTouch(View *v)
 }
 
 /* ── Entry points ──────────────────────────────────────────────────────── */
+
+u16 CtrBottom_ExtraKeys(void)
+{
+    if (!sPressA)
+        return 0;
+    sPressA = FALSE;
+    return A_BUTTON;
+}
 
 unsigned char CtrBottom_TakeBattleTap(void)
 {
@@ -1285,6 +1362,13 @@ void CtrBottom_Frame(void)
         sRequest = NO_ACTION;
     if (sBattleTap != NO_ACTION && --sBattleTapFrames == 0)
         sBattleTap = NO_ACTION;
+    {
+        bool8 only = CtrMessage_OnlyOnBottom();
+
+        if (only != sOnlyOnBottom && gMain.callback1 == CB1_Overworld && !gMain.inBattle)
+            ScheduleBgCopyTilemapToVram(0);
+        sOnlyOnBottom = only;
+    }
     ReadView(&sView);
     HandleTouch(&sView);
     if (!sDirty && memcmp(&sView, &sShown, sizeof(sView)) == 0)
@@ -1316,6 +1400,7 @@ void CtrBottom_SoftReset(void)
     sRequest = NO_ACTION;
     sBattleTap = NO_ACTION;
     sShowMap = FALSE;
+    sPressA = FALSE;
     sMapX = sMapY = -1;
     sMapArtRegion = 0xFF;
     sPlayerIconReady = FALSE;

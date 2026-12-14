@@ -97,15 +97,27 @@ script runs, are greyed out. START still opens the game's own menu.
 ### Dialogue
 
 While someone or something is talking in the field (a person, a sign, Oak),
-the buttons give way to a copy of the message box, at 1.5x like the top
-screen, so the text can be read on either screen. It is the game's own
-window 0 (the standard text box), copied pixel for pixel from its tile data
-with its palette: letters appear as they print, and the box scrolls and shows
-the arrow as the top one does. The box counts as open while BG0's tilemap
-holds the window's first tile, which `PutWindowTilemap` puts there and
-`ClearWindowTilemap` replaces with the clear tile. The "Previously on your
-quest" replay and battles are left out. While only the text changes, only
-the box is redrawn and copied to the screen.
+the message box is shown on the touch screen only, in place of the buttons,
+at 1.5x like the top screen. It is the game's own window 0 (the standard text
+box), copied pixel for pixel from its tile data with its palette: letters
+appear as they print, and the box scrolls and shows the arrow as usual. The
+box counts as open while BG0's tilemap holds the window's first tile, which
+`PutWindowTilemap` puts there and `ClearWindowTilemap` replaces with the
+clear tile. While only the text changes, only the box is redrawn and copied
+to the screen.
+
+The top screen doesn't show it: `bg.c`'s `CopyBgTilemapBufferToVram` sends
+VRAM a copy of BG0's tilemap with the box and its frame cleared
+(`CtrMessage_OnlyOnBottom`, `CtrMessage_MaskTilemap`); the game's own tilemap
+keeps them. YES/NO boxes, lists and the money box are separate windows and
+stay on the top screen. The "Previously on your quest" replay and battles
+keep their text on the top screen.
+
+Text can be skipped at any time. A or B while a page prints (wherever the
+game lets them speed it up, battles included) prints the rest of the page at
+once, and so does a tap on the box (`text_printer.c`'s `CtrText_SkipPage`);
+the page then waits for A as usual. A tap on a printed page presses A, unless
+another window (YES/NO, a list) is open, where A would choose something.
 
 ### The region map
 
