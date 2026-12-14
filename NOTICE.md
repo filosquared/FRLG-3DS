@@ -1,11 +1,19 @@
 # Notices
 
-Emerald 3DS combines original port code with the pret decompilation and a few
-third-party components. Each keeps its own terms; `LICENSE-PORT.md`
-(CC BY-NC-SA 4.0) covers only the original Emerald 3DS work.
+FRLG 3DS is a fork of Emerald 3DS
+(https://github.com/ZallaxDev/pokeemerald-3Ds-dualscreen, by Zallax and the
+Emerald 3DS contributors). It combines that project's port code, this fork's
+changes to it, the pret decompilations and a few third-party components. Each
+keeps its own terms; `LICENSE-PORT.md` (CC BY-NC-SA 4.0) covers only the
+original Emerald 3DS work and this fork's changes.
 
-## Upstream decompilation
+## Upstream decompilations
 
+- **pret/pokefirered** — https://github.com/pret/pokefirered, pinned in
+  `upstream.lock`. Fetched by `tools/bootstrap.py --game firered|leafgreen`,
+  never vendored here. The repository does not state a licence; FRLG 3DS does
+  not relicense it. The files in `patches/pokefirered/` carry the port's
+  changes and, as patch context, lines of the upstream files they modify.
 - **pret/pokeemerald** — https://github.com/pret/pokeemerald, pinned in
   `upstream.lock`. Fetched by `tools/bootstrap.py`, never vendored here. The
   repository does not state a licence; Emerald 3DS does not relicense it. The
@@ -36,8 +44,13 @@ third-party components. Each keeps its own terms; `LICENSE-PORT.md`
 
 ## Game content
 
-Pokémon Emerald's code, data, graphics, audio and text are © Nintendo, Game
-Freak and Creatures. None of it is included in this repository or in the
+Pokémon FireRed, LeafGreen and Emerald's code, data, graphics, audio and text
+are © Nintendo, Game Freak and Creatures. The FireRed/LeafGreen build compiles
+the decompilation's assets into the `.3dsx` on the machine that builds it;
+no such build is distributed by this project.
+
+For the Emerald build: Pokémon Emerald's code, data, graphics, audio and text
+are © Nintendo, Game Freak and Creatures. None of it is included in this repository or in the
 releases; the builder produces the data pack on the player's computer from
 their own ROM.
 

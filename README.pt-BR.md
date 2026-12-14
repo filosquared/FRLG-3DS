@@ -1,82 +1,76 @@
-<p align="center">
-  <img src="https://i.imgur.com/9sTaHwy.png" alt="Pokémon Emerald 3Ds Dual Screen" width="480">
-</p>
-
-<h1 align="center">Pokémon Emerald 3Ds Dual Screen — PT-BR</h1>
+<h1 align="center">FRLG 3DS</h1>
 
 <p align="center">
-  <strong>Hoenn em português do Brasil, nas duas telas do 3DS.</strong><br>
-  Tradução do port nativo para Nintendo 3DS, com a nomenclatura oficial brasileira.
+  <strong>Pokémon FireRed e LeafGreen como homebrew nativo do Nintendo 3DS.</strong><br>
+  O jogo na tela de cima, um painel de toque na de baixo.
 </p>
 
-<p align="center"><a href="README.md">English</a> · Português</p>
+<p align="center"><a href="README.md">Read in English</a></p>
 
 ---
 
-A compilação em português traduz o
-[Pokémon Emerald 3Ds Dual Screen](https://github.com/ZallaxDev/pokeemerald-3Ds-dualscreen),
-um port nativo do Pokémon Emerald para o Nintendo 3DS, para o **português do
-Brasil**: o jogo roda na tela de cima, a tela de baixo é uma interface de
-toque no lugar do menu START, e há um mundo em voxel opcional.
+O FRLG 3DS executa a decompilação
+[pret/pokefirered](https://github.com/pret/pokefirered) diretamente no ARM11
+do 3DS, sem emulador. É um fork do
+[Emerald 3DS](https://github.com/ZallaxDev/pokeemerald-3Ds-dualscreen), de
+Zallax e seus colaboradores, cujo backend de 3DS (gráficos, áudio, saves,
+controles) ele reutiliza para Kanto.
 
-## O que está traduzido
+> **Esta é uma versão inicial.** No emulador [Azahar](https://azahar-emu.org/)
+> o jogo vai da tela de título até o laboratório do Prof. Oak e a primeira
+> batalha contra o rival. O resto ainda não foi testado, nem em um console de
+> verdade. Espere bugs e faça backup dos seus saves.
 
-- **Todo o texto do jogo:** diálogos de todos os mapas, treinadores,
-  batalhas, menus, BOLSA, POKéDEX (as 386 entradas), resumo, PC, lojas,
-  POKéNAV, concursos, FRONTEIRA DE BATALHA, FALA FÁCIL e mais de 14 mil
-  textos ao todo.
-- **Nomes oficiais do Brasil**, conferidos nos nomes `pt_br` do Bulbapedia:
-  golpes, itens, habilidades, naturezas, tipos (FOGO, PLANTA, AÇO) e a parte
-  genérica dos lugares (ROTA 101, CIDADE DE LITTLEROOT). Espécies,
-  personagens e nomes próprios de lugares ficam como no original.
-- **A interface do port:** a tela de baixo, as opções e as mensagens.
-- **Gráficos:** os ícones de tipo e de condição, os títulos do resumo, os menus da POKéDEX e do POKéNAV, a janela de golpes,
-  o logo VERSÃO ESMERALDA e o APERTE START da tela de título, redesenhados pelo port a partir da ROM do
-  jogador.
-- **Letras com til** (ã, õ, Ã, Õ), que as fontes do jogo não tinham, e as
-  medidas da POKéDEX em metros e quilos.
+## O que já funciona
 
-O save é o mesmo do jogo em inglês.
+- O jogo: introdução, tela de título, novo jogo, o mapa, batalhas, o menu
+  START e suas telas, salvar e CONTINUE. FireRed e LeafGreen, em inglês.
+- **Painel de toque** no lugar do menu START: nome do lugar, tempo de jogo,
+  dinheiro, sua equipe e botões para POKéDEX, POKéMON, BAG, cartão de
+  treinador, SAVE e OPTION.
+- **Mapa da região** na tela de toque (toque no nome do lugar), com a sua
+  posição.
+- **Botões de batalha**: FIGHT, BAG, POKéMON e RUN, e depois os golpes, com
+  cores por tipo e PP.
+- **HMs sem ensinar o golpe**: com o HM na mochila e a insígnia, Cut,
+  Strength, Surf, Rock Smash e Waterfall funcionam no mapa, e Fly e Flash
+  aparecem no menu da equipe.
 
-## Problemas conhecidos
+Ainda não há: jogo sem fio, outros idiomas, tela larga no mapa, as opções,
+o mundo voxel, dia/noite e Pokémon seguidores da versão Emerald.
 
-- **POKéDEX:** na tela que registra um POKéMON novo, o texto aparece cortado.
-- Do port original, não da tradução: golpes com animação na tela toda (SURF)
-  só cobrem os 240 px do GBA, e a animação da cura no CENTRO POKéMON aparece
-  fora do lugar.
+## Sem download: você mesmo compila
 
-## Como jogar
+Este projeto **não distribui conteúdo do jogo**: nem ROM, nem o jogo
+compilado. A compilação inclui os gráficos, músicas e textos da decompilação
+no `.3dsx`, então o jogo compilado contém conteúdo da Nintendo e não é
+publicado aqui. Você o compila na sua máquina, para uso próprio.
 
-Você precisa da **sua própria ROM** do Pokémon Emerald americano/europeu
-(BPEE). Nenhum conteúdo da ROM está neste repositório nem nos releases.
-
-Para compilar, com os requisitos do
-[guia de desenvolvimento](docs/DEVELOPMENT.md):
+Requisitos: devkitPro com devkitARM, libctru, citro2d, citro3d e 3dstools;
+um compilador C nativo e libpng; Python 3.11+ com Pillow; git. Depois:
 
 ```sh
-python tools/bootstrap.py --make --port-lang pt_br
+python3 tools/bootstrap.py --game firered --make --python python3
 ```
 
-O resultado fica em `build/upstream/3ds_port/emerald3ds.3dsx`. Detalhes em
-[docs/PORTUGUESE.md](docs/PORTUGUESE.md); instalação e som em
-[docs/INSTALLATION.md](docs/INSTALLATION.md).
+O resultado é `build/upstream-firered/3ds_port/firered3ds.3dsx` (use
+`--game leafgreen` para o LeafGreen). Copie-o para `SD:/3ds/` e abra pelo
+Homebrew Launcher; para ter som, o console precisa de `SD:/3ds/dspfirm.cdc`.
+No Azahar, basta abrir o `.3dsx`. Os saves ficam em
+`SD:/3ds/emerald3ds/firered.sav`.
 
-## Documentação da tradução
+Mais detalhes no [README em inglês](README.md) e no
+[guia do FireRed/LeafGreen](docs/FRLG.md).
 
-| Guia | Conteúdo |
-| :--- | :--- |
-| [Roadmap](docs/ROADMAP-PTBR.md) | Fases, decisões e o que falta. |
-| [Glossário](tools/locales/pt_br/GLOSSARIO.md) | Os termos usados e suas fontes. |
-| [Compilação em português](docs/PORTUGUESE.md) | Como compilar e como a tradução funciona. |
-| [Changelog](CHANGELOG.md) | As mudanças de cada versão. |
+## Créditos e licenças
 
-## Créditos
+O backend e as ferramentas vêm do **Emerald 3DS**, de Zallax e
+colaboradores, sob [CC BY-NC-SA 4.0](LICENSE-PORT.md), assim como as
+mudanças deste fork: compartilhe e adapte com crédito, sem fins lucrativos e
+sob a mesma licença. As decompilações da pret mantêm seus próprios termos;
+veja [NOTICE.md](NOTICE.md).
 
-- **Tradução PT-BR:** Carlos Mozart (AllGenWiki).
-- **Port para Nintendo 3DS:** Daniel Cazalla
-  ([ZallaxDev](https://github.com/ZallaxDev/pokeemerald-3Ds-dualscreen)).
-- **Decompilação:** [pret/pokeemerald](https://github.com/pret/pokeemerald).
-
-Pokémon é marca de Nintendo, Creatures e GAME FREAK. Este é um projeto de fã,
-sem fins lucrativos e sem ligação com essas empresas. As licenças estão em
-[LICENSE-PORT.md](LICENSE-PORT.md) e [NOTICE.md](NOTICE.md).
+O FRLG 3DS é um projeto não oficial de fãs, sem vínculo com a Nintendo, Game
+Freak, Creatures, The Pokémon Company ou o projeto Emerald 3DS. Pokémon,
+Pokémon FireRed e Pokémon LeafGreen são marcas registradas de seus
+respectivos donos.

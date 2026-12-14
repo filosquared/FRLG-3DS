@@ -5,12 +5,16 @@
 The licence below applies **only** to original Emerald 3DS port code, tooling
 and documentation authored for this project: the contents of `3ds_port/`,
 `builder/`, `tools/` and `docs/`, and the port's own additions inside
-`patches/pokeemerald/`, unless a file states otherwise.
+`patches/pokeemerald/` and `patches/pokefirered/`, unless a file states
+otherwise. It applies in the same way to the changes the FRLG 3DS fork makes
+to that material.
 
 It does **not** relicense:
 
-- Pokémon Emerald, its code, data, graphics, audio, text or any other content;
-- the [pret/pokeemerald](https://github.com/pret/pokeemerald) decompilation,
+- Pokémon Emerald, FireRed or LeafGreen, their code, data, graphics, audio,
+  text or any other content;
+- the [pret/pokeemerald](https://github.com/pret/pokeemerald) and
+  [pret/pokefirered](https://github.com/pret/pokefirered) decompilations,
   including the upstream lines that appear as context in the patches;
 - data generated from a ROM (such as `emerald3ds.pak`);
 - third-party components, which keep their own licences (see `NOTICE.md`).
@@ -21,6 +25,7 @@ contribution to it.
 ## Licence (CC BY-NC-SA 4.0)
 
 Copyright (c) 2026 Zallax and Emerald 3DS contributors
+Copyright (c) 2026 FRLG 3DS contributors, for the fork's changes
 
 Since version 0.5.0 the material in scope is licensed under the
 [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International

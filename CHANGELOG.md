@@ -1,5 +1,29 @@
 # Changelog
 
+## FRLG 3DS 0.1.0 — 2026-12-14
+
+The first version of the FireRed/LeafGreen port: pret/pokefirered on the 3DS
+with the Emerald 3DS backend. Source only: there is no download, see the
+README. Tested in the Azahar emulator from the title screen to the first rival
+battle; not yet tried on hardware.
+
+- The game: intro, title screen, new game, the overworld, battles, the START
+  menu and its screens, saving and CONTINUE. FireRed and LeafGreen, English.
+- Touch panel on the bottom screen: place name, play time and money, the
+  party, and buttons for the START menu's entries.
+- Region map on the touch screen, with the player's position.
+- Battle buttons: FIGHT, BAG, POKéMON and RUN, then the moves by type with
+  their PP; also in the Oak tutorial battles.
+- HMs without teaching them: with the HM and its badge, Cut, Strength, Surf,
+  Rock Smash and Waterfall work from the field, and Fly and Flash are listed
+  in the party menu.
+- Port fixes: save block layout, DMA waits, callbacks and region-map reads
+  after a free or before setup, no wireless adapter.
+
+## Emerald 3DS
+
+The versions below are Emerald 3DS's, the project this one is forked from.
+
 ## 0.5.0 — 2026-10-29
 
 The first beta.

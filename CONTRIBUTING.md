@@ -1,5 +1,11 @@
 # Contributing
 
+> **In FRLG 3DS**, the FireRed/LeafGreen fork, open pull requests against
+> `main`. Changes to the game go in `patches/pokefirered/` (see
+> [docs/FRLG.md](docs/FRLG.md#working-on-the-decompilation)), and the rules
+> below on game content apply unchanged: nothing from a ROM or a build is ever
+> committed. The branch workflow below is Emerald 3DS's.
+
 Thanks for your interest. A few rules keep this repository publishable.
 
 ## Branches and pull requests

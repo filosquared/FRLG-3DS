@@ -1,5 +1,11 @@
 # Releasing
 
+> **FRLG 3DS versions** are source only: a Git tag (`frlg-vX.Y.Z`) and a
+> GitHub release whose notes come from `CHANGELOG.md`, with no assets. The
+> FireRed/LeafGreen build compiles the game's content into the `.3dsx`, so a
+> built game is never attached. The rest of this guide is the Emerald build's
+> release process, inherited from Emerald 3DS.
+
 A release is a set of assets attached to a GitHub release. None of them ever
 contains a ROM, a data pack or anything extracted from the game.
 
