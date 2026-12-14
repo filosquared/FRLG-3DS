@@ -496,6 +496,8 @@ static bool sStageRequested, sStage;
 static bool sStageFadedRequested, sStageFaded;
 /* A stage magnified to fit the screen (CtrVideo_SetStageZoomed). */
 static bool sStageZoomedRequested, sStageZoomed;
+/* The rows of a zoomed stage shown (CtrVideo_SetStageBottom). */
+static int sStageBottom = 160;
 static bool sCentred;
 static unsigned sCentredRequested, sCentredScreen;
 static bool sBattleRequested, sBattle;
@@ -8583,6 +8585,30 @@ static void RenderEye(C3D_RenderTarget *target, uint32_t clear, float parallax)
                 scale = fmaxf(scale, (float)CTR_GAME_HEIGHT / (float)(y1 - y0));
             }
         }
+        else if (sStageBottom < 160)
+        {
+            /* Down to sStageBottom, as wide as the screen, at its bottom;
+             * above it the stage's first row (a battle's sky) goes on. */
+            const float sx = (float)CTR_GAME_WIDTH / 240.0f;
+            const float shown = sStageBottom * sx, above = CTR_GAME_HEIGHT - shown;
+            const Tex3DS_SubTexture picture = {240, (u16)sStageBottom,
+                CTR_STAGE_X / 512.0f, 1 - CTR_STAGE_Y / 256.0f,
+                (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + sStageBottom) / 256.0f};
+            const Tex3DS_SubTexture sky = {240, 1,
+                CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + 0.25f) / 256.0f,
+                (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + 0.75f) / 256.0f};
+
+            C2D_ViewReset();
+            Blend(5, false, false);
+            if (above > 0)
+                C2D_DrawImageAt((C2D_Image){&sSurface, &sky}, 0, 0, 0, NULL, sx, above);
+            SurfaceFilter(GPU_LINEAR);
+            C2D_DrawImageAt((C2D_Image){&sSurface, &picture}, 0, above, 0, NULL, sx, sx);
+            SurfaceFilter(GPU_NEAREST);
+            C2D_Flush();
+            C3D_FrameSplit(0);
+            return;
+        }
         {
             const Tex3DS_SubTexture picture = {240, (u16)(y1 - y0),
                 CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + y0) / 256.0f,
@@ -13105,6 +13131,7 @@ const CtrVideoStats *CtrVideo_GetStats(void) { return &sStats; }
 void CtrVideo_SetStage(bool stage) { sStageRequested = stage; }
 void CtrVideo_SetStageFaded(bool faded) { sStageFadedRequested = faded; }
 void CtrVideo_SetStageZoomed(bool zoomed) { sStageZoomedRequested = zoomed; }
+void CtrVideo_SetStageBottom(int rows) { sStageBottom = rows < 16 ? 16 : rows > 160 ? 160 : rows; }
 bool CtrVideo_StageZoomed(void) { return sStageZoomedRequested; }
 void CtrVideo_SetCentred(unsigned screen) { sCentredRequested = screen < CTR_CENTRED_SCREENS ? screen : CTR_CENTRED_NONE; }
 void CtrVideo_SetBattle(bool battle) { sBattleRequested = battle; }

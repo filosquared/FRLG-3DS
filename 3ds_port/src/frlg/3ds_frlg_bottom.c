@@ -55,6 +55,7 @@ const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
 u8 CtrBattle_Menu(void);
 u8 CtrBattle_ActionCursor(void);
+void CtrVideo_SetStageBottom(int rows);
 const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count);
 u8 CtrRegionMap_Locate(s16 *x, s16 *y);
 void CtrRegionMap_Art(u8 region, const u32 **tiles, const u32 **tilemap, const u16 **pal, u16 *colours,
@@ -472,6 +473,9 @@ static bool8 TalkingPlace(void)
 {
     return (gMain.callback1 == CB1_Overworld && !gMain.inBattle && !QL_IS_PLAYBACK_STATE) || CtrOakSpeech_Running();
 }
+
+/* The rows of a battle above its text box. */
+#define BATTLE_STAGE_ROWS 112
 
 /* The battle scene itself, its intro included, not the Bag or party screens
  * it opens: its windows are the battle's, window 0 its text box. */
@@ -1936,6 +1940,9 @@ void CtrBottom_Frame(void)
             ScheduleBgCopyTilemapToVram(0);
         sOnlyOnBottom = only;
     }
+    /* The battle's top screen ends where its text box began: the art under
+     * it is cut off (the player's Pokémon, its platform). */
+    CtrVideo_SetStageBottom(BattleScene() ? BATTLE_STAGE_ROWS : 160);
     RunSkip();
     ReadView(&sView);
     sView.skipping = sSkipping;

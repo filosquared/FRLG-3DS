@@ -12,7 +12,8 @@
   FIGHT/BAG/POKéMON/RUN box and the move list are all on the touch screen.
   The text takes the party's place there, at 1.5x, and a tap on it goes on
   as in the field; the selected action is ringed like the selected move.
-  The battle's ground fills the top screen where the box was.
+  The top screen shows the battle down to where the box began, as wide as
+  the screen, so nothing is cut off and nothing is left empty.
 - SKIP: a button under the text that runs through the whole conversation,
   stopping at any question.
 - Skippable text: A or B, or a tap on the touch screen, prints the rest of a
