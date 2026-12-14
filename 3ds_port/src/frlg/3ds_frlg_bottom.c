@@ -440,6 +440,7 @@ static void ReadParty(View *v)
 }
 
 void CtrText_SkipPage(u8 id);
+bool8 CtrOakSpeech_Running(void);
 bool8 CtrText_IsPrinting(u8 id);
 
 /* ── The message box ───────────────────────────────────────────────────── */
@@ -460,13 +461,19 @@ bool8 CtrText_IsPrinting(u8 id);
 #define MSG_W (MSG_TILES_W * 8)
 #define MSG_H (MSG_TILES_H * 8)
 
-/* Window 0 is the field's standard text box: in the field, out of battle and
- * out of the quest log replay. */
+/* Where the standard text box talks: the field (out of battle and out of the
+ * quest log replay) and Oak's speech before a new game. */
+static bool8 TalkingPlace(void)
+{
+    return (gMain.callback1 == CB1_Overworld && !gMain.inBattle && !QL_IS_PLAYBACK_STATE) || CtrOakSpeech_Running();
+}
+
+/* Window 0 is the standard text box, where it talks. */
 static const struct Window *FieldMessageWindow(void)
 {
     const struct Window *win = &gWindows[0];
 
-    if (gMain.callback1 != CB1_Overworld || gMain.inBattle || QL_IS_PLAYBACK_STATE || win->tileData == NULL
+    if (!TalkingPlace() || win->tileData == NULL
      || win->window.bg != 0 || win->window.width != MSG_TILES_W || win->window.height != MSG_TILES_H)
         return NULL;
     return win;
@@ -506,14 +513,16 @@ static bool8 OtherWindowsUp(void)
  * would take it as a choice. */
 static bool8 CanPressA(void)
 {
-    return !FieldIsFree() && gMain.callback1 == CB1_Overworld && !OtherWindowsUp();
+    return (CtrOakSpeech_Running() || (!FieldIsFree() && gMain.callback1 == CB1_Overworld)) && !OtherWindowsUp();
 }
 
 static void RunSkip(void)
 {
     if (!sSkipping)
         return;
-    if (MessageWindow() == NULL || OtherWindowsUp())
+    /* Oak's speech closes the box between messages: there SKIP runs on until
+     * a question (another window) or the end of the speech. */
+    if ((MessageWindow() == NULL && !CtrOakSpeech_Running()) || OtherWindowsUp())
     {
         sSkipping = sSkipPressed = FALSE;
         return;
@@ -784,6 +793,18 @@ static void ReadView(View *v)
     v->pressed = NO_ACTION;
     if (ReadKeyboard(v))
         return;
+    /* Oak's speech, before the game is under way: only its messages. */
+    if (CtrOakSpeech_Running())
+    {
+        const struct Window *win = MessageWindow();
+
+        if (win != NULL)
+        {
+            v->talking = TRUE;
+            v->messageHash = MessageHash(win);
+        }
+        return;
+    }
     if (gMain.callback1 == CB1_Overworld) /* the field has run: a game is under way */
         sInGame = TRUE;
     v->inGame = sInGame;
@@ -1581,14 +1602,14 @@ static void Draw(const View *v)
         DrawKeyboard(v);
         return;
     }
-    if (!v->inGame)
-    {
-        DrawIdle();
-        return;
-    }
     if (v->screen == SCREEN_FIELD && v->talking)
     {
         DrawMessage(v);
+        return;
+    }
+    if (!v->inGame)
+    {
+        DrawIdle();
         return;
     }
     DrawHeader(v);
@@ -1770,7 +1791,7 @@ void CtrBottom_Frame(void)
     {
         bool8 only = CtrMessage_OnlyOnBottom();
 
-        if (only != sOnlyOnBottom && gMain.callback1 == CB1_Overworld && !gMain.inBattle)
+        if (only != sOnlyOnBottom && TalkingPlace())
             ScheduleBgCopyTilemapToVram(0);
         sOnlyOnBottom = only;
     }

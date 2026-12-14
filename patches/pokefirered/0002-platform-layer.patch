@@ -1791,6 +1791,26 @@ index deef7054a11e4793ebfdb5e2710f9fc056540546..aaa1704f005db1ab76a24c0fe3d29cca
      if (input == INPUT_SELECT)
      {
          return SwapKeyboardPage();
+diff --git a/src/oak_speech.c b/src/oak_speech.c
+index 77dd3db45486e6ab52c11222eb592ee7d52ae7dd..81ee7d5e9f2ce78548a80c14324ab8545d1a76a1 100644
+--- a/src/oak_speech.c
++++ b/src/oak_speech.c
+@@ -683,6 +683,15 @@ static void CB2_NewGameScene(void)
+     UpdatePaletteFade();
+ }
+ 
++#ifdef PLATFORM_3DS
++/* Oak's speech is running: its messages use the standard text box, which the
++ * touch screen shows as it does in the field. */
++bool8 CtrOakSpeech_Running(void)
++{
++    return gMain.callback2 == CB2_NewGameScene && sOakSpeechResources != NULL;
++}
++#endif
++
+ void StartNewGameScene(void)
+ {
+     gPlttBufferUnfaded[0] = RGB_BLACK;
 diff --git a/src/overworld.c b/src/overworld.c
 index 339014da46ae8543143edc99ab72bf7496203a0d..23ac1babc04aba172f6a20f110eba177538b3be5 100644
 --- a/src/overworld.c

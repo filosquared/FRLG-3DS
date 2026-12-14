@@ -97,7 +97,7 @@ script runs, are greyed out. START still opens the game's own menu.
 ### Dialogue
 
 While someone or something is talking in the field (a person, a sign, Oak),
-the message takes the touch screen, with a SKIP button below it. The text is
+or Oak is speaking before a new game, the message takes the touch screen, with a SKIP button below it. The text is
 the size the top screen shows the game's text (1.5x). It comes from the
 game's own window 0 (the standard text box), which is a little wider than
 the screen at that size, so its pixels are cut into words (runs of ink less
@@ -112,7 +112,9 @@ clear tile.
 SKIP runs the rest of the conversation: each page is printed at once and A
 is pressed on every other frame, until the message closes or another window
 (YES/NO, a list) asks something. A is only pressed while a script holds the
-field, so a finished conversation can't start again.
+field, so a finished conversation can't start again. Oak's speech before a
+new game (`oak_speech.c`'s `CtrOakSpeech_Running`) closes the box between
+messages, so there SKIP runs on until a question or the end of the speech.
 
 The top screen doesn't show it: `bg.c`'s `CopyBgTilemapBufferToVram` sends
 VRAM a copy of BG0's tilemap with the box and its frame cleared

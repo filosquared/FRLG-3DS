@@ -5,8 +5,8 @@
 - Typing on the touch screen: whenever the game asks for a name, the bottom
   screen shows a keyboard (letters, case, digits and symbols, SPACE, DEL,
   OK).
-- Dialogue on the touch screen: while someone talks in the field, the text
-  is shown on the bottom screen, at the top screen's size, instead of on the
+- Dialogue on the touch screen: while someone talks in the field, or Oak
+  speaks before a new game, the text is shown on the bottom screen, at the top screen's size, instead of on the
   top one.
 - SKIP: a button under the text that runs through the whole conversation,
   stopping at any question.
