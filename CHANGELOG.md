@@ -13,7 +13,11 @@
   The text takes the party's place there, at 1.5x, and a tap on it goes on
   as in the field; the selected action is ringed like the selected move.
   The top screen shows the battle down to where the box began, as wide as
-  the screen, so nothing is cut off, with a blue sky shaded above it.
+  the screen, so nothing is cut off, between two info bands: the
+  opponent above and your Pokémon below, with name, gender, level, types,
+  status, a caught mark and an HP bar that drains with the hit (yours with
+  the HP and EXP, the opponent's HP in percent). The game's own HP boxes
+  are no longer drawn over the battle.
 - The battle touch screen is laid out like Black 2 and White 2's: the text
   box at the top, a big red FIGHT button under it, and BAG, RUN and
   POKéMON along the bottom, in yellow, blue and green, on a dark backdrop.

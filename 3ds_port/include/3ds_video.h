@@ -189,6 +189,10 @@ bool CtrVideo_StageZoomed(void);
  * top of the screen: a FireRed battle, its text box being on the touch screen
  * and the art under it cut off. */
 void CtrVideo_SetStageBottom(int rows);
+/* Bands over and under that stage, drawn by the game (FRLG's battle info):
+ * width x (2 * bandH) RGB565, columns from the left, each from the bottom
+ * up, the top band first. The stage is fitted between them. NULL: none. */
+void CtrVideo_SetStageBands(const uint16_t *canvas, int width, int bandH);
 /* Whether a field move's banner is up: BG0 then wraps across the whole
  * screen instead of being the text band (src/field_effect.c). */
 void CtrVideo_SetFieldBanner(bool banner);

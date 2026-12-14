@@ -37,6 +37,8 @@
 #include "battle.h"
 #include "battle_controllers.h"
 #include "battle_main.h"
+#include "battle_interface.h"
+#include "battle_anim.h"
 #include "data.h"
 #include "constants/battle.h"
 #include "constants/moves.h"
@@ -56,6 +58,7 @@ bool8 CtrStartMenu_Has(u8 action);
 u8 CtrBattle_Menu(void);
 u8 CtrBattle_ActionCursor(void);
 void CtrVideo_SetStageBottom(int rows);
+void CtrVideo_SetStageBands(const u16 *canvas, int width, int bandH);
 const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count);
 u8 CtrRegionMap_Locate(s16 *x, s16 *y);
 void CtrRegionMap_Art(u8 region, const u32 **tiles, const u32 **tilemap, const u16 **pal, u16 *colours,
@@ -135,10 +138,22 @@ enum
 
 static u16 sCanvas[W * H] __attribute__((aligned(32)));
 
+/* Where drawing goes: the panel's canvas, or the top screen's battle bands
+ * (DrawBands). Columns from the left, each from the bottom up. */
+static u16 *sDst = sCanvas;
+static int sDstW = W, sDstH = H;
+
+static void Target(u16 *canvas, int w, int h)
+{
+    sDst = canvas;
+    sDstW = w;
+    sDstH = h;
+}
+
 static inline void Put(int x, int y, u16 c)
 {
-    if ((unsigned)x < W && (unsigned)y < H)
-        sCanvas[x * H + (H - 1 - y)] = c;
+    if ((unsigned)x < (unsigned)sDstW && (unsigned)y < (unsigned)sDstH)
+        sDst[x * sDstH + (sDstH - 1 - y)] = c;
 }
 
 static void FillRect(int x, int y, int w, int h, u16 c)
@@ -147,11 +162,11 @@ static void FillRect(int x, int y, int w, int h, u16 c)
 
     if (x < 0) x = 0;
     if (y < 0) y = 0;
-    if (x1 > W) x1 = W;
-    if (y1 > H) y1 = H;
+    if (x1 > sDstW) x1 = sDstW;
+    if (y1 > sDstH) y1 = sDstH;
     for (int cx = x; cx < x1; ++cx)
     {
-        u16 *p = sCanvas + cx * H + (H - y1);
+        u16 *p = sDst + cx * sDstH + (sDstH - y1);
         for (int n = y1 - y; n > 0; --n)
             *p++ = c;
     }
@@ -335,7 +350,7 @@ static const u8 *Ascii(const char *s, u8 *buf, int size)
 
 static inline u16 Get(int x, int y)
 {
-    return sCanvas[x * H + (H - 1 - y)];
+    return sDst[x * sDstH + (sDstH - 1 - y)];
 }
 
 /* Coverage, in sixteenths, of pixel (px, py) by a rounded box of radius r
@@ -376,13 +391,13 @@ static void SoftBox(int x, int y, int w, int h, int r, u16 top, u16 topMid, u16 
                          : Mix(midBottom, bottom, i - half, h - half > 1 ? h - half - 1 : 1);
         bool8 corner = i < r || i >= h - r;
 
-        if ((unsigned)py >= H)
+        if ((unsigned)py >= (unsigned)sDstH)
             continue;
         for (int j = 0; j < w; ++j)
         {
             int px = x + j, cov = 16;
 
-            if ((unsigned)px >= W)
+            if ((unsigned)px >= (unsigned)sDstW)
                 continue;
             if (corner && (j < r || j >= w - r))
             {
@@ -398,7 +413,7 @@ static void SoftBox(int x, int y, int w, int h, int r, u16 top, u16 topMid, u16 
                 /* the straight part: a run of the same colour */
                 int k = j + 1, end = corner ? w - r : w;
 
-                while (k < end && x + k < W)
+                while (k < end && x + k < sDstW)
                     ++k;
                 if (alpha >= 16)
                 {
@@ -2002,6 +2017,190 @@ static void Draw(const View *v)
     }
 }
 
+/* ── The top screen's battle bands ── */
+
+/* Over and under the battle on the top screen: the opponents' names, levels,
+ * types, status and HP above, the player's below with the HP in numbers and
+ * the EXP, in place of the healthboxes (hidden there: gCtrHideHealthboxes).
+ * Drawn here, shown by 3ds_video.c (CtrVideo_SetStageBands). */
+#define BANDS_W 400
+#define BAND_H 32
+static u16 sBands[BANDS_W * BAND_H * 2] __attribute__((aligned(32)));
+static struct CtrBattlerInfo sBandInfo[MAX_BATTLERS_COUNT];
+static bool8 sBandShown[MAX_BATTLERS_COUNT];
+static bool8 sBandsOn;
+
+static void DrawTypeTag(int x, int y, u8 type)
+{
+    u16 c = type < NUMBER_OF_MON_TYPES ? sTypeColours[type] : C_CANCEL;
+    int w = StrWidth(&sSmall, gTypeNames[type]) + 10;
+
+    FlatBox(x, y, w, 13, 6, Mix(c, C_BLACK, 1, 3), 16);
+    SoftBox(x + 1, y + 1, w - 2, 11, 5, Mix(c, C_WHITE, 1, 4), c, c, Mix(c, C_BLACK, 1, 5), 16);
+    DrawLabel(&sSmall, gTypeNames[type], x + w / 2, y, 1, C_WHITE, Mix(c, C_BLACK, 1, 2));
+}
+
+static int TypeTagWidth(u8 type)
+{
+    return StrWidth(&sSmall, gTypeNames[type]) + 10;
+}
+
+static void DrawPlate(int x, int y, int w, const struct CtrBattlerInfo *b)
+{
+    u8 buf[24];
+    int nx = x + 8, right = x + w - 8;
+    u16 tagColour;
+    MonView m;
+
+    CardFace(x, y + 2, w, BAND_H - 5, C565(0xFF, 0xFF, 0xFF), C565(0xC8, 0xD4, 0xE0));
+    /* Row 1: (caught) name, gender, level; the types and the status on the right */
+    if (b->caught)
+    {
+        FlatBox(nx, y + 6, 9, 9, 5, C_BALL_RED, 16);
+        FillRect(nx, y + 10, 9, 1, C565(0x30, 0x30, 0x38));
+        FlatBox(nx, y + 11, 9, 4, 2, C_WHITE, 16);
+        FlatBox(nx + 3, y + 9, 3, 3, 1, C_WHITE, 16);
+        nx += 12;
+    }
+    nx = DrawStr(&sNormal, b->name, nx, y + 4, C_TEXT, C_TEXT_SHADOW);
+    if (b->gender == MON_MALE || b->gender == MON_FEMALE)
+    {
+        buf[0] = b->gender == MON_MALE ? CHAR_MALE : CHAR_FEMALE;
+        buf[1] = EOS;
+        nx = DrawStr(&sNormal, buf, nx + 1, y + 4, b->gender == MON_MALE ? C565(0x40, 0x80, 0xF0) : C565(0xF0, 0x58, 0x60),
+                     C_TEXT_SHADOW);
+    }
+    nx = DrawStr(&sSmall, Ascii("Lv", buf, sizeof(buf)), nx + 6, y + 5, C_TEXT, C_TEXT_SHADOW);
+    DrawStr(&sSmall, Number(b->level, EOS, buf), nx, y + 5, C_TEXT, C_TEXT_SHADOW);
+    if (b->type2 != b->type1 && b->type2 < NUMBER_OF_MON_TYPES)
+    {
+        right -= TypeTagWidth(b->type2);
+        DrawTypeTag(right, y + 5, b->type2);
+        right -= 3;
+    }
+    if (b->type1 < NUMBER_OF_MON_TYPES)
+    {
+        right -= TypeTagWidth(b->type1);
+        DrawTypeTag(right, y + 5, b->type1);
+        right -= 4;
+    }
+    memset(&m, 0, sizeof(m));
+    m.hp = b->hp;
+    m.status = b->status;
+    if (b->hp != 0 && StatusTag(&m, &tagColour))
+    {
+        right -= 26;
+        FlatBox(right, y + 5, 25, 13, 5, tagColour, 16);
+        DrawLabel(&sSmall, Ascii(StatusTag(&m, &tagColour), buf, sizeof(buf)), right + 12, y + 5, 1, C_WHITE,
+                  Mix(tagColour, C_BLACK, 1, 2));
+    }
+    /* Row 2: the HP bar, the HP in numbers (the player's) or in percent */
+    {
+        int barX = x + 30, barW, by = y + 19;
+        const u8 *t;
+
+        if (b->opponent)
+        {
+            u32 pct = b->maxHP ? (b->hp * 100 + b->maxHP - 1) / b->maxHP : 0;
+            int n;
+
+            t = Number(pct, EOS, buf);
+            n = 0;
+            while (buf[n] != EOS) ++n;
+            buf[n++] = 0x5B; /* '%' */
+            buf[n] = EOS;
+        }
+        else
+        {
+            u8 num[12];
+            int n = 0;
+
+            t = Number(b->hp, EOS, num);
+            while (*t != EOS) buf[n++] = *t++;
+            buf[n++] = CHAR_SLASH;
+            t = Number(b->maxHP, EOS, num);
+            while (*t != EOS) buf[n++] = *t++;
+            buf[n] = EOS;
+        }
+        barW = x + w - 10 - StrWidth(&sSmall, buf) - 6 - barX;
+        FlatBox(x + 8, by - 1, 20, 9, 4, C565(0xE8, 0xA0, 0x30), 16);
+        DrawLabel(&sSmall, Ascii("HP", buf + 16, 8), x + 18, by - 4, 1, C_WHITE, C565(0x80, 0x48, 0x10));
+        FlatBox(barX, by, barW, 7, 3, C_HP_BACK, 16);
+        if (b->maxHP && b->hp > 0)
+        {
+            int fill = (barW - 2) * b->hp / b->maxHP;
+            u16 colour = b->hp * 2 > b->maxHP ? C_HP_GREEN : b->hp * 5 > b->maxHP ? C_HP_YELLOW : C_HP_RED;
+
+            if (fill < 2) fill = 2;
+            FlatBox(barX + 1, by + 1, fill, 5, 2, colour, 16);
+            FillRect(barX + 2, by + 2, fill - 2, 1, Mix(colour, C_WHITE, 1, 2));
+        }
+        DrawStrRight(&sSmall, buf, x + w - 9, by - 4, C_TEXT, C_TEXT_SHADOW);
+    }
+    /* The EXP, a thin blue line along the plate's foot */
+    if (b->exp >= 0 && b->expMax > 0)
+    {
+        int ew = w - 16, fill = ew * (b->exp > b->expMax ? b->expMax : b->exp) / b->expMax;
+
+        FillRect(x + 8, y + BAND_H - 6, ew, 2, C565(0x50, 0x58, 0x68));
+        FillRect(x + 8, y + BAND_H - 6, fill, 2, C565(0x40, 0xC8, 0xF8));
+    }
+}
+
+static void DrawBand(int y, bool8 opponents)
+{
+    u8 left = GetBattlerAtPosition(opponents ? B_POSITION_OPPONENT_RIGHT : B_POSITION_PLAYER_LEFT);
+    u8 rightB = GetBattlerAtPosition(opponents ? B_POSITION_OPPONENT_LEFT : B_POSITION_PLAYER_RIGHT);
+    bool8 doubles = (gBattleTypeFlags & BATTLE_TYPE_DOUBLE) != 0;
+
+    /* the band: a dark shaded bar, a light line on the battle's side */
+    SoftBox(0, y, BANDS_W, BAND_H, 0, C565(0x40, 0x4C, 0x60), C565(0x30, 0x3A, 0x4C), C565(0x24, 0x2C, 0x3A),
+            C565(0x18, 0x1E, 0x28), 16);
+    FillRect(0, opponents ? y + BAND_H - 1 : y, BANDS_W, 1, C565(0x68, 0x80, 0x98));
+    if (!doubles)
+    {
+        u8 b = opponents ? rightB : left;
+
+        if (b < MAX_BATTLERS_COUNT && sBandShown[b])
+            DrawPlate(6, y, BANDS_W - 12, &sBandInfo[b]);
+        return;
+    }
+    if (left < MAX_BATTLERS_COUNT && sBandShown[left])
+        DrawPlate(4, y, BANDS_W / 2 - 6, &sBandInfo[left]);
+    if (rightB < MAX_BATTLERS_COUNT && sBandShown[rightB])
+        DrawPlate(BANDS_W / 2 + 2, y, BANDS_W / 2 - 6, &sBandInfo[rightB]);
+}
+
+/* Each frame in a battle: the battlers' info, drawn and sent again when it
+ * changed. Off outside one. */
+static void UpdateBands(bool8 battle)
+{
+    struct CtrBattlerInfo info[MAX_BATTLERS_COUNT];
+    bool8 shown[MAX_BATTLERS_COUNT];
+
+    gCtrHideHealthboxes = battle;
+    if (!battle)
+    {
+        if (sBandsOn)
+            CtrVideo_SetStageBands(NULL, 0, 0);
+        sBandsOn = FALSE;
+        return;
+    }
+    memset(info, 0, sizeof(info));
+    for (int b = 0; b < MAX_BATTLERS_COUNT; ++b)
+        shown[b] = CtrBattle_Info(b, &info[b]);
+    if (sBandsOn && memcmp(shown, sBandShown, sizeof(shown)) == 0 && memcmp(info, sBandInfo, sizeof(info)) == 0)
+        return;
+    memcpy(sBandShown, shown, sizeof(shown));
+    memcpy(sBandInfo, info, sizeof(info));
+    Target(sBands, BANDS_W, BAND_H * 2);
+    DrawBand(0, TRUE);
+    DrawBand(BAND_H, FALSE);
+    Target(sCanvas, W, H);
+    CtrVideo_SetStageBands(sBands, BANDS_W, BAND_H);
+    sBandsOn = TRUE;
+}
+
 /* ── Touch ─────────────────────────────────────────────────────────────── */
 
 static void Request(u8 action)
@@ -2182,6 +2381,7 @@ void CtrBottom_Frame(void)
     /* The battle's top screen ends where its text box began: the art under
      * it is cut off (the player's Pokémon, its platform). */
     CtrVideo_SetStageBottom(BattleScene() ? BATTLE_STAGE_ROWS : 160);
+    UpdateBands(BattleScene());
     RunSkip();
     ReadView(&sView);
     sView.skipping = sSkipping;

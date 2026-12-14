@@ -180,10 +180,17 @@ while a menu or YES/NO waits. The art under the box was never meant to be
 seen: the player's Pokémon, its trainer and its platform stop at the box's
 top edge, and the terrains leave the rows under it empty. So the top screen
 shows the battle down to that edge only (`CtrVideo_SetStageBottom`, 112
-rows), as wide as the screen and at its bottom. Above it is a sky: the
-stage's second row (its first is a dark line in the terrains' art, left
-out) shaded blue towards the top of the screen, so the two meet without an
-edge.
+rows), as wide as the screen, between two bands: the opponents above and
+yours below, in place of the healthboxes, which are hidden from the top
+screen (`gCtrHideHealthboxes`, in `sprite.c`'s OAM build). Each band shows
+the Pokémon's name, gender and level, its types, its status, a caught
+mark for wild Pokémon already caught, and its HP bar: yours with the HP in
+numbers and the EXP under it, the opponent's in percent. The values are
+the healthbox's own as it drains (`CtrBattle_Info` in
+`battle_interface.c`, kept by `MoveBattleBar`), drawn on the panel's
+canvas (`UpdateBands`) and shown by `CtrVideo_SetStageBands`. Without the
+bands (if their texture can't be had) the battle sits at the screen's
+bottom with a sky shaded above it.
 
 A tap moves the game's own cursor and presses A (or B, for CANCEL) inside the
 menu handlers of `battle_controller_player.c`, so the game does everything

@@ -1,6 +1,32 @@
 FireRed 3DS changes to pret/pokefirered ce6406d8c2eaf46d543c8a2606de0c3cb1951982: platform layer
 Generated from the port tree; apply with tools/bootstrap.py --game firered.
 
+diff --git a/include/battle_interface.h b/include/battle_interface.h
+index 067436c058122146f1035d894bfae2778e49840d..01a1e70e13239e2ec907f4f4f242d44a59445712 100644
+--- a/include/battle_interface.h
++++ b/include/battle_interface.h
+@@ -87,4 +87,21 @@ void UpdateNickInHealthbox(u8 spriteId, struct Pokemon *mon);
+ void TryAddPokeballIconToHealthbox(u8 spriteId, u8);
+ s32 MoveBattleBar(u8 battler, u8 healthboxSpriteId, u8 whichBar, u8 arg3);
+ 
++#ifdef PLATFORM_3DS
++// The 3DS shows each battler's name, level, HP, status and EXP in bands
++// over and under the battle on the top screen, in place of the healthboxes.
++struct CtrBattlerInfo
++{
++    u8 name[POKEMON_NAME_LENGTH + 1];
++    u16 species;
++    u8 level, gender, type1, type2;
++    bool8 caught, opponent;
++    u32 status;
++    s32 hp, maxHP, exp, expMax; // as the healthbox shows them, draining
++};
++extern bool8 gCtrHideHealthboxes;
++bool8 CtrBattle_Info(u8 battler, struct CtrBattlerInfo *info);
++bool8 CtrBattle_IsHealthboxSprite(const struct Sprite *sprite);
++#endif
++
+ #endif // GUARD_BATTLE_INTERFACE_H
 diff --git a/include/battle_message.h b/include/battle_message.h
 index ef5cbcd8853b5c28a113452edd00d984374559fa..d8de9362871e85e796a788809de546056e7fbac7 100644
 --- a/include/battle_message.h
@@ -979,6 +1005,98 @@ index a2662c39a6f66adb48b38d7b5797f8be54a6cc6b..2ba8ec6dc6c4b161852191f5dd7287fb
      for (i = 0; i < (int)ARRAY_COUNT(gBattlePartyCurrentOrder); i++)
          sBattleBuffersTransferData[2 + i] = battlePartyOrder[i];
      PrepareBufferDataTransfer(bufferId, sBattleBuffersTransferData, 5);
+diff --git a/src/battle_interface.c b/src/battle_interface.c
+index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..75deff911766d6efd0eae055c1f9ccb10304d6bf 100644
+--- a/src/battle_interface.c
++++ b/src/battle_interface.c
+@@ -1769,11 +1769,22 @@ static void UpdateLeftNoOfBallsTextOnHealthbox(u8 healthboxSpriteId)
+     RemoveWindowOnHealthbox(windowId);
+ }
+ 
++#ifdef PLATFORM_3DS
++static s32 sCtrBar[MAX_BATTLERS_COUNT][2], sCtrBarMax[MAX_BATTLERS_COUNT][2];
++static u8 sCtrLevel[MAX_BATTLERS_COUNT];
++bool8 gCtrHideHealthboxes;
++#endif
++
+ void UpdateHealthboxAttribute(u8 healthboxSpriteId, struct Pokemon *mon, u8 elementId)
+ {
+     s32 maxHp, currHp;
+     u8 battlerId = gSprites[healthboxSpriteId].sBattlerId;
+ 
++#ifdef PLATFORM_3DS
++    if (battlerId < MAX_BATTLERS_COUNT && (elementId == HEALTHBOX_LEVEL || elementId == HEALTHBOX_ALL))
++        sCtrLevel[battlerId] = GetMonData(mon, MON_DATA_LEVEL);
++#endif
++
+     if (elementId == HEALTHBOX_ALL && !IsDoubleBattle())
+         GetBattlerSide(battlerId); // Pointless function call.
+ 
+@@ -1884,9 +1895,64 @@ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
+     if (currentBarValue == -1)
+         gBattleSpritesDataPtr->battleBars[battlerId].currValue = 0;
+ 
++#ifdef PLATFORM_3DS
++    if (battlerId < MAX_BATTLERS_COUNT)
++    {
++        // What the bar shows: the value on its way, or where it ended.
++        struct BattleBarInfo *bar = &gBattleSpritesDataPtr->battleBars[battlerId];
++        s32 end = bar->oldValue - bar->receivedValue;
++        u8 which = whichBar == HEALTH_BAR ? 0 : 1;
++
++        if (end < 0) end = 0;
++        if (end > bar->maxValue) end = bar->maxValue;
++        sCtrBar[battlerId][which] = currentBarValue == -1 ? end : currentBarValue;
++        sCtrBarMax[battlerId][which] = bar->maxValue;
++    }
++#endif
+     return currentBarValue;
+ }
+ 
++#ifdef PLATFORM_3DS
++bool8 CtrBattle_IsHealthboxSprite(const struct Sprite *sprite)
++{
++    u16 tag = sprite->template != NULL ? sprite->template->tileTag : 0;
++
++    return (tag >= TAG_HEALTHBOX_PLAYER1_TILE && tag <= TAG_HEALTHBOX_OPPONENT2_TILE)
++        || (tag >= TAG_HEALTHBAR_PLAYER1_TILE && tag <= TAG_HEALTHBAR_OPPONENT2_TILE);
++}
++
++// The battler's healthbox, as it would show: FALSE while it is hidden.
++bool8 CtrBattle_Info(u8 battler, struct CtrBattlerInfo *info)
++{
++    struct Pokemon *mon;
++    u8 box;
++
++    if (!gMain.inBattle || battler >= gBattlersCount || battler >= MAX_BATTLERS_COUNT || gBattleSpritesDataPtr == NULL)
++        return FALSE;
++    box = gHealthboxSpriteIds[battler];
++    if (box >= MAX_SPRITES || !gSprites[box].inUse || gSprites[box].invisible
++     || !CtrBattle_IsHealthboxSprite(&gSprites[box]) || gSprites[box].sBattlerId != battler)
++        return FALSE;
++    info->opponent = GetBattlerSide(battler) == B_SIDE_OPPONENT;
++    mon = info->opponent ? &gEnemyParty[gBattlerPartyIndexes[battler]] : &gPlayerParty[gBattlerPartyIndexes[battler]];
++    info->species = GetMonData(mon, MON_DATA_SPECIES);
++    GetMonData(mon, MON_DATA_NICKNAME, info->name);
++    StringGet_Nickname(info->name);
++    info->gender = GetMonGender(mon);
++    info->level = sCtrLevel[battler];
++    info->hp = sCtrBar[battler][0];
++    info->maxHP = sCtrBarMax[battler][0];
++    info->exp = !info->opponent && !IsDoubleBattle() ? sCtrBar[battler][1] : -1;
++    info->expMax = sCtrBarMax[battler][1];
++    info->status = gBattleMons[battler].status1;
++    info->type1 = gBattleMons[battler].type1;
++    info->type2 = gBattleMons[battler].type2;
++    info->caught = info->opponent && !(gBattleTypeFlags & BATTLE_TYPE_TRAINER)
++                && GetSetPokedexFlag(SpeciesToNationalPokedexNum(info->species), FLAG_GET_CAUGHT);
++    return TRUE;
++}
++#endif
++
+ static void MoveBattleBarGraphically(u8 battlerId, u8 whichBar)
+ {
+     u8 filledPixels[B_HEALTHBAR_NUM_TILES > B_EXPBAR_NUM_TILES ? B_HEALTHBAR_NUM_TILES : B_EXPBAR_NUM_TILES];
 diff --git a/src/battle_message.c b/src/battle_message.c
 index a6392be9a91cd8171d920ff45c684b627b0c98b1..76c366ba0835fadbac9135a35d8535060cbb9e99 100644
 --- a/src/battle_message.c
@@ -6788,10 +6906,18 @@ index 97b695ee2f6fca80a3b78f52f6a444f696fe5814..1e5bd10e52c32cc6e28ea2f6d85efe2a
  }
  
 diff --git a/src/sprite.c b/src/sprite.c
-index d0198d53004775c8664dcccf57833e178833776e..4a25c24c3f61b11e9353e13d53a2c7d7cefa30c7 100644
+index d0198d53004775c8664dcccf57833e178833776e..b0b07c4de4ae8c6b9142b0674f9aba83e9796b10 100644
 --- a/src/sprite.c
 +++ b/src/sprite.c
-@@ -419,6 +419,11 @@ void SortSprites(void)
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "battle_interface.h"
++#endif
+ #include "gflib.h"
+ 
+ #define MAX_SPRITE_COPY_REQUESTS 64
+@@ -419,6 +422,11 @@ void SortSprites(void)
              // Although this doesn't result in a bug in the ROM,
              // the behavior is undefined.
              j--;
@@ -6803,7 +6929,22 @@ index d0198d53004775c8664dcccf57833e178833776e..4a25c24c3f61b11e9353e13d53a2c7d7
  
              sprite1 = &gSprites[gSpriteOrder[j - 1]];
              sprite2 = &gSprites[gSpriteOrder[j]];
-@@ -868,12 +873,22 @@ void ResetAllSprites(void)
+@@ -479,6 +487,14 @@ void AddSpritesToOamBuffer(void)
+     while (i < MAX_SPRITES)
+     {
+         struct Sprite *sprite = &gSprites[gSpriteOrder[i]];
++#ifdef PLATFORM_3DS
++        // The 3DS shows the healthboxes' contents in bands of its own.
++        if (gCtrHideHealthboxes && sprite->inUse && CtrBattle_IsHealthboxSprite(sprite))
++        {
++            i++;
++            continue;
++        }
++#endif
+         if (sprite->inUse && !sprite->invisible && AddSpriteToOamBuffer(sprite, &oamIndex))
+             return;
+         i++;
+@@ -868,12 +884,22 @@ void ResetAllSprites(void)
  
  void FreeSpriteTiles(struct Sprite *sprite)
  {
@@ -6826,7 +6967,7 @@ index d0198d53004775c8664dcccf57833e178833776e..4a25c24c3f61b11e9353e13d53a2c7d7
      FreeSpritePaletteByTag(sprite->template->paletteTag);
  }
  
-@@ -888,6 +903,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
+@@ -888,6 +914,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
  
  void DestroySpriteAndFreeResources(struct Sprite *sprite)
  {

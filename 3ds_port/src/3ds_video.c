@@ -498,6 +498,12 @@ static bool sStageFadedRequested, sStageFaded;
 static bool sStageZoomedRequested, sStageZoomed;
 /* The rows of a zoomed stage shown (CtrVideo_SetStageBottom). */
 static int sStageBottom = 160;
+/* The battle info's bands over and under that stage (CtrVideo_SetStageBands). */
+#define INFO_TEX_W 512
+#define INFO_TEX_H 128
+static C3D_Tex sInfoTex;
+static bool sInfoFailed;
+static int sInfoH, sInfoW;
 static bool sCentred;
 static unsigned sCentredRequested, sCentredScreen;
 static bool sBattleRequested, sBattle;
@@ -8603,6 +8609,33 @@ static void RenderEye(C3D_RenderTarget *target, uint32_t clear, float parallax)
 
             C2D_ViewReset();
             Blend(5, false, false);
+            if (sInfoH > 0 && sInfoTex.data)
+            {
+                /* With bands: the battle between them, as many of its rows
+                 * as fit, from its bottom up, centred; the bands over it. */
+                const int middle = CTR_GAME_HEIGHT - 2 * sInfoH;
+                int rows = (int)(middle / sx), top = sStageBottom - rows;
+                const float tw = (float)sInfoW / INFO_TEX_W, th = (float)sInfoH / INFO_TEX_H;
+                const Tex3DS_SubTexture over = {(u16)sInfoW, (u16)sInfoH, 0, 1, tw, 1 - th};
+                const Tex3DS_SubTexture under = {(u16)sInfoW, (u16)sInfoH, 0, 1 - th, tw, 1 - 2 * th};
+
+                if (top < 1) top = 1, rows = sStageBottom - 1;
+                {
+                    const Tex3DS_SubTexture part = {240, (u16)rows,
+                        CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + top) / 256.0f,
+                        (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + sStageBottom) / 256.0f};
+
+                    SurfaceFilter(GPU_LINEAR);
+                    C2D_DrawImageAt((C2D_Image){&sSurface, &part}, 0, sInfoH + (middle - rows * sx) / 2, 0, NULL, sx, sx);
+                    SurfaceFilter(GPU_NEAREST);
+                }
+                C2D_DrawImageAt((C2D_Image){&sInfoTex, &over}, (CTR_GAME_WIDTH - sInfoW) / 2, 0, 0, NULL, 1, 1);
+                C2D_DrawImageAt((C2D_Image){&sInfoTex, &under}, (CTR_GAME_WIDTH - sInfoW) / 2,
+                                CTR_GAME_HEIGHT - sInfoH, 0, NULL, 1, 1);
+                C2D_Flush();
+                C3D_FrameSplit(0);
+                return;
+            }
             if (above > 0)
             {
                 /* The first row alone is flat: a sky shaded over it, deeper
@@ -13153,6 +13186,52 @@ void CtrVideo_SetStage(bool stage) { sStageRequested = stage; }
 void CtrVideo_SetStageFaded(bool faded) { sStageFadedRequested = faded; }
 void CtrVideo_SetStageZoomed(bool zoomed) { sStageZoomedRequested = zoomed; }
 void CtrVideo_SetStageBottom(int rows) { sStageBottom = rows < 16 ? 16 : rows > 160 ? 160 : rows; }
+
+/* Bands over and under a cropped stage: canvas is width x (2 * bandH), its
+ * columns from the left, each from the bottom up (as the bottom screen's
+ * canvas); the top band its first bandH rows. NULL takes them away. */
+
+void CtrVideo_SetStageBands(const uint16_t *canvas, int width, int bandH)
+{
+    u16 *data;
+    int h = bandH * 2;
+
+    if (canvas == NULL || bandH <= 0 || width > INFO_TEX_W || h > INFO_TEX_H || sInfoFailed)
+    {
+        sInfoH = 0;
+        return;
+    }
+    if (!sInfoTex.data)
+    {
+        if (!C3D_TexInit(&sInfoTex, INFO_TEX_W, INFO_TEX_H, GPU_RGB565))
+        {
+            memset(&sInfoTex, 0, sizeof(sInfoTex));
+            sInfoFailed = true;
+            CtrLog_Write(CTR_LOG_ERROR, "video: no memory for the battle's bands (linear free=%lu)",
+                         (unsigned long)linearSpaceFree());
+            return;
+        }
+        C3D_TexSetFilter(&sInfoTex, GPU_NEAREST, GPU_NEAREST);
+        C3D_TexSetWrap(&sInfoTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    }
+    data = sInfoTex.data;
+    for (int ty = 0; ty + 8 <= h; ty += 8)
+        for (int tx = 0; tx + 8 <= width; tx += 8)
+        {
+            u16 *tile = data + ((ty / 8) * (INFO_TEX_W / 8) + tx / 8) * 64;
+
+            for (int x = 0; x < 8; ++x)
+            {
+                const uint16_t *column = canvas + (tx + x) * h + (h - 1 - ty);
+
+                for (int y = 0; y < 8; ++y)
+                    tile[sMorton[y * 8 + x]] = column[-y];
+            }
+        }
+    C3D_TexFlush(&sInfoTex);
+    sInfoW = width;
+    sInfoH = bandH;
+}
 bool CtrVideo_StageZoomed(void) { return sStageZoomedRequested; }
 void CtrVideo_SetCentred(unsigned screen) { sCentredRequested = screen < CTR_CENTRED_SCREENS ? screen : CTR_CENTRED_NONE; }
 void CtrVideo_SetBattle(bool battle) { sBattleRequested = battle; }
