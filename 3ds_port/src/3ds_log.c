@@ -1,6 +1,7 @@
 #include <3ds.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <string.h>
 #include <sys/iosupport.h>
 #include <sys/stat.h>
@@ -123,6 +124,8 @@ static void DrainBinary(void)
         fclose(sBinFile);
         sBinFile = NULL;
     }
+    if (sBinFile != NULL)
+        fsync(fileno(sBinFile));
 }
 
 /* Everything in the ring, out to the card: by the writer, by the closer, or
@@ -178,6 +181,10 @@ static void Drain(void)
         fclose(sFile);
         sFile = NULL;
     }
+    /* The card's directory keeps a file's size from its last close or sync:
+     * without one, a crash or a power-off left the files at 0 bytes. */
+    if (sFile != NULL)
+        fsync(fileno(sFile));
     DrainBinary();
     sDrainEnd = svcGetSystemTick();
     LightLock_Unlock(&sDrainLock);
