@@ -231,6 +231,11 @@ no harm, on the 3DS they fault.
   `gSpriteOrder[-1]`, NULL sprite templates, a map with no connections, the
   double-battle target cursor, a battle palette blend's default case and the
   wireless status screen's `GROUPTYPE_NONE`.
+- **Squash and stretch animations**: the GBA compiler padded each affine
+  animation command to 8 bytes and a modern one packs it into 6, but
+  `RunAffineAnimFromTaskData` stepped 8 bytes per command; it now steps by
+  element (`battle_anim_mons.c`). Defense Curl and the other moves that
+  deform a Pokémon read garbage and stalled the battle.
 - **Affine backgrounds** start at a 1:1 matrix, as the GBA does at power-on
   (`3ds_frlg_bridge.c`): Oak's speech uses BG2 without setting it.
 

@@ -23,6 +23,9 @@
   other fixes for out-of-bounds and NULL reads are applied where FireRed has
   the same code.
 - Fixed: on an Old 3DS the SD log (`debug.txt`) stayed empty.
+- Fixed: move animations that squash or stretch a Pokémon (Defense Curl and
+  others) read the wrong frames: the Pokémon vanished, grey shapes covered
+  the screen and the battle stalled for about 100 seconds.
 
 ## FRLG 3DS 0.1.0 — 2026-12-14
 

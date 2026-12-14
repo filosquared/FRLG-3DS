@@ -682,6 +682,24 @@ index e70131f71467ae2e55af2bbe564f25e32f765b4b..52a68b7ec9a1670b8e0f0b9e3e1164f9
      sprite->x = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_X_2);
      sprite->y = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_Y_PIC_OFFSET);
      if (GetBattlerSide(gBattleAnimAttacker) != B_SIDE_PLAYER)
+diff --git a/src/battle_anim_mons.c b/src/battle_anim_mons.c
+index 87e71d0ad627009e68574cbe1a7ec5008dd6d098..f72d66b6f1c3fddffd08d50d6b7a9beaf07dab6c 100644
+--- a/src/battle_anim_mons.c
++++ b/src/battle_anim_mons.c
+@@ -1689,7 +1689,13 @@ void PrepareAffineAnimInTaskData(struct Task *task, u8 spriteId, const union Aff
+ 
+ bool8 RunAffineAnimFromTaskData(struct Task *task)
+ {
++#ifdef PORTABLE
++    // The GBA compiler padded each command to 8 bytes; a modern one packs
++    // them into 6, so step by elements, not by 8 bytes.
++    sAnimTaskAffineAnim = (union AffineAnimCmd *)LoadPointerFromVars(task->data[13], task->data[14]) + task->data[7];
++#else
+     sAnimTaskAffineAnim = LoadPointerFromVars(task->data[13], task->data[14]) + (task->data[7] << 3);
++#endif
+     switch (sAnimTaskAffineAnim->type)
+     {
+     default:
 diff --git a/src/battle_anim_utility_funcs.c b/src/battle_anim_utility_funcs.c
 index 896c6411ac00b7c0cb8cd447813624b6ea70de00..eabb922a6a1632f1f57352303ebfeca9b4bde13d 100644
 --- a/src/battle_anim_utility_funcs.c
