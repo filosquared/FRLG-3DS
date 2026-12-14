@@ -665,6 +665,37 @@ index b4f710f36449c46946294d0df3d61d493d5c0d1f..8e6c8098652d565abe70d60e017ef330
  const u16 mxMaxTime[] =
  {
        10, 65469, TIMER_ENABLE | TIMER_INTR_ENABLE | TIMER_256CLK,
+diff --git a/src/battle_anim_effects_1.c b/src/battle_anim_effects_1.c
+index e70131f71467ae2e55af2bbe564f25e32f765b4b..52a68b7ec9a1670b8e0f0b9e3e1164f9c3773db7 100644
+--- a/src/battle_anim_effects_1.c
++++ b/src/battle_anim_effects_1.c
+@@ -2378,7 +2378,12 @@ static void AnimHyperBeamOrb(struct Sprite* sprite)
+     u16 speed;
+     u16 animNum = Random();
+ 
++    // BUG: the orb's anim table has 7 anims, so animNum 7 reads past its end
++#ifdef UBFIX
++    StartSpriteAnim(sprite, animNum % ARRAY_COUNT(sSolarBeamBigOrbAnimTable));
++#else
+     StartSpriteAnim(sprite, animNum % 8);
++#endif
+     sprite->x = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_X_2);
+     sprite->y = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_Y_PIC_OFFSET);
+     if (GetBattlerSide(gBattleAnimAttacker) != B_SIDE_PLAYER)
+diff --git a/src/battle_anim_utility_funcs.c b/src/battle_anim_utility_funcs.c
+index 896c6411ac00b7c0cb8cd447813624b6ea70de00..eabb922a6a1632f1f57352303ebfeca9b4bde13d 100644
+--- a/src/battle_anim_utility_funcs.c
++++ b/src/battle_anim_utility_funcs.c
+@@ -86,6 +86,9 @@ void AnimTask_BlendBattleAnimPalExclude(u8 taskId)
+         selectedPalettes = 0;
+         // fall through
+     case ANIM_ATTACKER:
++#ifdef UBFIX
++    default:
++#endif
+         animBattlers[0] = gBattleAnimAttacker;
+         break;
+     case 3:
 diff --git a/src/battle_controller_oak_old_man.c b/src/battle_controller_oak_old_man.c
 index 71926e57906f3fca9a034e9ce0d0714ecfb13062..796d76f81738853ea5e5960fcfe31cbdafedf74b 100644
 --- a/src/battle_controller_oak_old_man.c
@@ -704,7 +735,7 @@ index 71926e57906f3fca9a034e9ce0d0714ecfb13062..796d76f81738853ea5e5960fcfe31cbd
          PlaySE(SE_SELECT);
  
 diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
-index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949d6ad291b 100644
+index d8e1fe71e4e06303476313c15ab371fee1f82139..00f7c7f8450866aa2eef00ce9443a06dad57843c 100644
 --- a/src/battle_controller_player.c
 +++ b/src/battle_controller_player.c
 @@ -216,13 +216,88 @@ static void CompleteOnBattlerSpritePosX_0(void)
@@ -797,7 +828,19 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949
      {
          PlaySE(SE_SELECT);
  
-@@ -439,8 +514,34 @@ void HandleInputChooseMove(void)
+@@ -367,7 +442,11 @@ static void HandleInputChooseTarget(void)
+             do
+             {
+                 if (--i < 0)
++#ifdef UBFIX
++                    i = MAX_BATTLERS_COUNT - 1;
++#else
+                     i = MAX_BATTLERS_COUNT; // UB: array out of range
++#endif
+                 gMultiUsePlayerCursor = GetBattlerAtPosition(identities[i]);
+             }
+             while (gMultiUsePlayerCursor == gBattlersCount);
+@@ -439,8 +518,34 @@ void HandleInputChooseMove(void)
      bool32 canSelectTarget = FALSE;
      struct ChooseMoveStruct *moveInfo = (struct ChooseMoveStruct *)(&gBattleBufferA[gActiveBattler][4]);
  
@@ -833,7 +876,7 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949
      {
          u8 moveTarget;
  
-@@ -500,7 +601,11 @@ void HandleInputChooseMove(void)
+@@ -500,7 +605,11 @@ void HandleInputChooseMove(void)
              gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]].callback = SpriteCB_ShowAsMoveTarget;
          }
      }
@@ -845,6 +888,21 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949
      {
          PlaySE(SE_SELECT);
          BtlController_EmitTwoReturnValues(1, 10, 0xFFFF);
+diff --git a/src/battle_controllers.c b/src/battle_controllers.c
+index a2662c39a6f66adb48b38d7b5797f8be54a6cc6b..2ba8ec6dc6c4b161852191f5dd7287fb9faecb31 100644
+--- a/src/battle_controllers.c
++++ b/src/battle_controllers.c
+@@ -1020,6 +1020,10 @@ void BtlController_EmitChosenMonReturnValue(u8 bufferId, u8 partyId, u8 *battleP
+ 
+     sBattleBuffersTransferData[0] = CONTROLLER_CHOSENMONRETURNVALUE;
+     sBattleBuffersTransferData[1] = partyId;
++#ifdef UBFIX
++    // Leaving the party menu passes NULL: the GBA read its BIOS at 0.
++    if (battlePartyOrder != NULL)
++#endif
+     for (i = 0; i < (int)ARRAY_COUNT(gBattlePartyCurrentOrder); i++)
+         sBattleBuffersTransferData[2 + i] = battlePartyOrder[i];
+     PrepareBufferDataTransfer(bufferId, sBattleBuffersTransferData, 5);
 diff --git a/src/battle_transition.c b/src/battle_transition.c
 index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295285264fe 100644
 --- a/src/battle_transition.c
@@ -1812,7 +1870,7 @@ index 77dd3db45486e6ab52c11222eb592ee7d52ae7dd..81ee7d5e9f2ce78548a80c14324ab854
  {
      gPlttBufferUnfaded[0] = RGB_BLACK;
 diff --git a/src/overworld.c b/src/overworld.c
-index 339014da46ae8543143edc99ab72bf7496203a0d..23ac1babc04aba172f6a20f110eba177538b3be5 100644
+index 339014da46ae8543143edc99ab72bf7496203a0d..157ec887a44f3cccc8cf7f510b001038980f4b64 100644
 --- a/src/overworld.c
 +++ b/src/overworld.c
 @@ -439,6 +439,10 @@ static void LoadSaveblockObjEventScripts(void)
@@ -1826,6 +1884,21 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..23ac1babc04aba172f6a20f110eba177
      for (i = 0; i < OBJECT_EVENT_TEMPLATES_COUNT; i++)
      {
          savObjTemplates[i].script = src[i].script;
+@@ -706,7 +710,13 @@ void SetContinueGameWarpToDynamicWarp(int unused)
+ static const struct MapConnection * GetMapConnection(u8 dir)
+ {
+     s32 i;
+-    s32 count = gMapHeader.connections->count;
++    s32 count;
++
++#ifdef UBFIX
++    if (gMapHeader.connections == NULL)
++        return NULL;
++#endif
++    count = gMapHeader.connections->count;
+     const struct MapConnection *connection = gMapHeader.connections->connections;
+ 
+     if (connection == NULL)
 diff --git a/src/party_menu.c b/src/party_menu.c
 index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ece82cfc30 100644
 --- a/src/party_menu.c
@@ -6393,6 +6466,23 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 +}
 +#endif
 \ No newline at end of file
+diff --git a/src/pokemon_storage_system_graphics.c b/src/pokemon_storage_system_graphics.c
+index 046f82d9c6178d9457ee2e63c8952310fc96b93a..9459b2150d867d9e8337fa25dbe5e1538d0157f5 100644
+--- a/src/pokemon_storage_system_graphics.c
++++ b/src/pokemon_storage_system_graphics.c
+@@ -336,7 +336,11 @@ static void InitBoxMonSprites(u8 boxId)
+     {
+         for (boxPosition = 0; boxPosition < IN_BOX_COUNT; boxPosition++)
+         {
+-            if (GetBoxMonDataAt(boxId, boxPosition, MON_DATA_HELD_ITEM) == 0)
++            if (GetBoxMonDataAt(boxId, boxPosition, MON_DATA_HELD_ITEM) == 0
++#ifdef UBFIX
++             && gStorage->boxMonsSprites[boxPosition] != NULL // an empty slot has no icon
++#endif
++            )
+                 gStorage->boxMonsSprites[boxPosition]->oam.objMode = ST_OAM_OBJ_BLEND;
+         }
+     }
 diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
 index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..2284a7836f44eca01df43f8e0f713b3940344367 100644
 --- a/src/pokemon_summary_screen.c
@@ -6595,10 +6685,45 @@ index 97b695ee2f6fca80a3b78f52f6a444f696fe5814..1e5bd10e52c32cc6e28ea2f6d85efe2a
  }
  
 diff --git a/src/sprite.c b/src/sprite.c
-index d0198d53004775c8664dcccf57833e178833776e..369e10c21352abd69e7099f0216f6f4d4f912476 100644
+index d0198d53004775c8664dcccf57833e178833776e..4a25c24c3f61b11e9353e13d53a2c7d7cefa30c7 100644
 --- a/src/sprite.c
 +++ b/src/sprite.c
-@@ -888,6 +888,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
+@@ -419,6 +419,11 @@ void SortSprites(void)
+             // Although this doesn't result in a bug in the ROM,
+             // the behavior is undefined.
+             j--;
++#ifdef UBFIX
++            // j reaching 0 would read gSpriteOrder[-1] below.
++            if (j == 0)
++                break;
++#endif
+ 
+             sprite1 = &gSprites[gSpriteOrder[j - 1]];
+             sprite2 = &gSprites[gSpriteOrder[j]];
+@@ -868,12 +873,22 @@ void ResetAllSprites(void)
+ 
+ void FreeSpriteTiles(struct Sprite *sprite)
+ {
++// UB: template pointer may point to freed temporary storage
++#ifdef UBFIX
++    if (!sprite || !sprite->template)
++        return;
++#endif
+     if (sprite->template->tileTag != TAG_NONE)
+         FreeSpriteTilesByTag(sprite->template->tileTag);
+ }
+ 
+ void FreeSpritePalette(struct Sprite *sprite)
+ {
++// UB: template pointer may point to freed temporary storage
++#ifdef UBFIX
++    if (!sprite || !sprite->template)
++        return;
++#endif
+     FreeSpritePaletteByTag(sprite->template->paletteTag);
+ }
+ 
+@@ -888,6 +903,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
  
  void DestroySpriteAndFreeResources(struct Sprite *sprite)
  {
@@ -7125,3 +7250,19 @@ index ab959d6c45b89fed49fa1db3fb970e0d40044c30..c23295f26bbc0e9dcb61ac30a805eb84
      FREE_AND_SET_NULL(sTrainerCardDataPtr);
      DestroyTask(taskId);
  }
+diff --git a/src/wireless_communication_status_screen.c b/src/wireless_communication_status_screen.c
+index 28b0993bc583dcca51e8ca85c5b2972cd518b8e4..1f7d75e89612f5c44dbf0e61a589110355c77003 100644
+--- a/src/wireless_communication_status_screen.c
++++ b/src/wireless_communication_status_screen.c
+@@ -430,6 +430,11 @@ static u32 CountPlayersInGroupAndGetActivity(struct RfuPlayer * player, u32 * gr
+ 
+     for (i = 0; i < ARRAY_COUNT(sActivityGroupInfo); i++)
+     {
++#ifdef UBFIX
++        // GROUPTYPE_NONE is 0xFF, and shouldn't be used as an index into groupCounts.
++        if (group_type(i) == GROUPTYPE_NONE)
++            continue;
++#endif
+         if (activity == group_activity(i) && player->groupScheduledAnim == UNION_ROOM_SPAWN_IN)
+         {
+             if (group_players(i) == 0)

@@ -14,6 +14,10 @@
   page at once; a tap on a printed page goes on.
 - Fixed: the Pokémon summary screen read freed memory when it opened and
   closed.
+- Fixed: leaving the party menu in a battle crashed the game. pokeemerald's
+  other fixes for out-of-bounds and NULL reads are applied where FireRed has
+  the same code.
+- Fixed: on an Old 3DS the SD log (`debug.txt`) stayed empty.
 
 ## FRLG 3DS 0.1.0 — 2026-12-14
 

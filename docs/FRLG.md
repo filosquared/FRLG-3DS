@@ -216,6 +216,14 @@ no harm, on the 3DS they fault.
   `IsWirelessAdapterConnected` returns FALSE (`main.c`, `link.c`).
 - **A map with no object events** has a NULL list; the scripts aren't copied
   from it on CONTINUE (`overworld.c`).
+- **pokeemerald's `UBFIX` fixes**, where pokefirered has the same code
+  without them (`UBFIX` is on in a modern build): leaving the party menu in
+  battle sent the party order from a NULL pointer, which crashed the game
+  (`battle_controllers.c`); also Hyper Beam's orb animation past its table's
+  end, the box icons of empty slots in MOVE ITEMS, the sprite sort's
+  `gSpriteOrder[-1]`, NULL sprite templates, a map with no connections, the
+  double-battle target cursor, a battle palette blend's default case and the
+  wireless status screen's `GROUPTYPE_NONE`.
 - **Affine backgrounds** start at a 1:1 matrix, as the GBA does at power-on
   (`3ds_frlg_bridge.c`): Oak's speech uses BG2 without setting it.
 
