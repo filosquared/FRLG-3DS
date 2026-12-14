@@ -180,8 +180,10 @@ while a menu or YES/NO waits. The art under the box was never meant to be
 seen: the player's Pokémon, its trainer and its platform stop at the box's
 top edge, and the terrains leave the rows under it empty. So the top screen
 shows the battle down to that edge only (`CtrVideo_SetStageBottom`, 112
-rows), as wide as the screen and at its bottom, and the stage's first row,
-the sky, goes on above it.
+rows), as wide as the screen and at its bottom. Above it is a sky: the
+stage's second row (its first is a dark line in the terrains' art, left
+out) shaded blue towards the top of the screen, so the two meet without an
+edge.
 
 A tap moves the game's own cursor and presses A (or B, for CANCEL) inside the
 menu handlers of `battle_controller_player.c`, so the game does everything

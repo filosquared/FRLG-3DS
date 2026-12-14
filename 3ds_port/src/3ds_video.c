@@ -8590,18 +8590,39 @@ static void RenderEye(C3D_RenderTarget *target, uint32_t clear, float parallax)
             /* Down to sStageBottom, as wide as the screen, at its bottom;
              * above it the stage's first row (a battle's sky) goes on. */
             const float sx = (float)CTR_GAME_WIDTH / 240.0f;
-            const float shown = sStageBottom * sx, above = CTR_GAME_HEIGHT - shown;
-            const Tex3DS_SubTexture picture = {240, (u16)sStageBottom,
-                CTR_STAGE_X / 512.0f, 1 - CTR_STAGE_Y / 256.0f,
+            /* The stage's first row is a dark line in the battle terrains'
+             * art, never meant to be seen on its own: it starts at the
+             * second. */
+            const float shown = (sStageBottom - 1) * sx, above = CTR_GAME_HEIGHT - shown;
+            const Tex3DS_SubTexture picture = {240, (u16)(sStageBottom - 1),
+                CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + 1) / 256.0f,
                 (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + sStageBottom) / 256.0f};
             const Tex3DS_SubTexture sky = {240, 1,
-                CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + 0.25f) / 256.0f,
-                (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + 0.75f) / 256.0f};
+                CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + 1.25f) / 256.0f,
+                (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + 1.75f) / 256.0f};
 
             C2D_ViewReset();
             Blend(5, false, false);
             if (above > 0)
+            {
+                /* The first row alone is flat: a sky shaded over it, deeper
+                 * at the top and gone where the stage begins, with a little
+                 * haze along its bottom so the two meet without a line. */
+                const float haze = above * 0.35f;
+
                 C2D_DrawImageAt((C2D_Image){&sSurface, &sky}, 0, 0, 0, NULL, sx, above);
+                C2D_Flush();
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+                C2D_DrawRectangle(0, 0, 0, CTR_GAME_WIDTH, above - haze,
+                                  C2D_Color32(0x40, 0x78, 0xD0, 0xB0), C2D_Color32(0x40, 0x78, 0xD0, 0xB0),
+                                  C2D_Color32(0x78, 0xA8, 0xE8, 0x40), C2D_Color32(0x78, 0xA8, 0xE8, 0x40));
+                C2D_DrawRectangle(0, above - haze, 0, CTR_GAME_WIDTH, haze,
+                                  C2D_Color32(0x78, 0xA8, 0xE8, 0x40), C2D_Color32(0x78, 0xA8, 0xE8, 0x40),
+                                  C2D_Color32(0xFF, 0xFF, 0xFF, 0x00), C2D_Color32(0xFF, 0xFF, 0xFF, 0x00));
+                C2D_Flush();
+                BlendForget();
+                Blend(5, false, false);
+            }
             SurfaceFilter(GPU_LINEAR);
             C2D_DrawImageAt((C2D_Image){&sSurface, &picture}, 0, above, 0, NULL, sx, sx);
             SurfaceFilter(GPU_NEAREST);
