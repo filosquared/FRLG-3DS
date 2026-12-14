@@ -346,6 +346,26 @@ index 77155b09014aa854fcf87260e6ad2969e222da53..24e6787e8aef197f456c4a7c370dd0a2
 +#endif /* PORT_BRIDGE */
 +
  #endif // GUARD_GLOBAL_H
+diff --git a/include/naming_screen.h b/include/naming_screen.h
+index b03c6cebfa1f6f7f3664751f46e77cb9a287babb..c3001218ef8d5c8aaa070b75e05fdf029855d11e 100644
+--- a/include/naming_screen.h
++++ b/include/naming_screen.h
+@@ -11,4 +11,15 @@
+ 
+ void DoNamingScreen(u8 templateNum, u8 *destBuffer, u16 monSpecies, u16 monGender, u32 monPersonality, MainCallback returnCallback);
+ 
++#ifdef PLATFORM_3DS
++// Typing on the touch screen: a character key is CTR_NAMING_KEY_CHAR | its
++// character code.
++#define CTR_NAMING_KEY_KIND   0xFF00
++#define CTR_NAMING_KEY_CHAR   0x0100
++#define CTR_NAMING_KEY_DELETE 0x0200
++#define CTR_NAMING_KEY_OK     0x0300
++bool8 CtrNaming_Get(const u8 **title, const u8 **text, u8 *maxChars);
++void CtrNaming_Key(u16 key);
++#endif
++
+ #endif // GUARD_NAMING_SCREEN_H
 diff --git a/include/party_menu.h b/include/party_menu.h
 index 97379910fab331543138558150d88fd9e9ea6a19..8370628fd41105954a70688c93a47cc6d5a6a833 100644
 --- a/include/party_menu.h
@@ -1670,10 +1690,20 @@ index b44c421dc565ad1750c30f60afb5b5c61a10fee8..93cb72b26b5766f47ef7a2c36034e948
  }
 +#endif
 diff --git a/src/naming_screen.c b/src/naming_screen.c
-index deef7054a11e4793ebfdb5e2710f9fc056540546..56b9a92e024b63a1a9d3945710c6dedf83b3fd31 100644
+index deef7054a11e4793ebfdb5e2710f9fc056540546..aaa1704f005db1ab76a24c0fe3d29ccaced42db6 100644
 --- a/src/naming_screen.c
 +++ b/src/naming_screen.c
-@@ -723,6 +723,12 @@ static bool8 MainState_Exit(void)
+@@ -250,6 +250,9 @@ static void DummyGenderIcon(void);
+ static void DrawGenderIcon(void);
+ static void DeleteTextCharacter(void);
+ static u8 GetTextEntryPosition(void);
++#ifdef PLATFORM_3DS
++static u8 GetPreviousTextCaretPosition(void);
++#endif
+ static bool8 AddTextCharacter(void);
+ static void BufferCharacter(u8 character);
+ static void SaveInputText(void);
+@@ -723,6 +726,12 @@ static bool8 MainState_Exit(void)
          SetMainCallback2(sNamingScreen->returnCallback);
          DestroyTask(FindTaskIdByFunc(Task_NamingScreen));
          FreeAllWindowBuffers();
@@ -1686,6 +1716,81 @@ index deef7054a11e4793ebfdb5e2710f9fc056540546..56b9a92e024b63a1a9d3945710c6dedf
          FREE_AND_SET_NULL(sNamingScreen);
          RestoreHelpContext();
      }
+@@ -1468,11 +1477,74 @@ static bool8 (*const sKeyboardKeyHandlers[])(u8) =
+     [KEY_ROLE_OK]        = KeyboardKeyHandler_OK,
+ };
+ 
++#ifdef PLATFORM_3DS
++/*
++ * Typing on the touch screen (3ds_frlg_bottom.c): a tapped key waits here
++ * until the naming screen next takes input, and is then handled as the
++ * game's own keys are: a character as A on it, DEL as B, OK as A on OK.
++ */
++static u16 sCtrTouchKey;
++
++bool8 CtrNaming_Get(const u8 **title, const u8 **text, u8 *maxChars)
++{
++    if (sNamingScreen == NULL || gMain.callback2 != CB2_NamingScreen || sNamingScreen->template == NULL)
++        return FALSE;
++    *title = sNamingScreen->template->title;
++    *text = sNamingScreen->textBuffer;
++    *maxChars = sNamingScreen->template->maxChars;
++    return TRUE;
++}
++
++void CtrNaming_Key(u16 key)
++{
++    sCtrTouchKey = key;
++}
++
++static bool8 CtrNaming_HandleKey(u16 key)
++{
++    u8 last = sNamingScreen->template->maxChars - 1;
++
++    switch (key & CTR_NAMING_KEY_KIND)
++    {
++    case CTR_NAMING_KEY_CHAR:
++        if (sNamingScreen->textBuffer[last] != EOS)
++            return FALSE; // full
++        BufferCharacter(key & 0xFF);
++        DrawTextEntry();
++        CopyBgTilemapBufferToVram(3);
++        PlaySE(SE_SELECT);
++        // No cursor press animation runs for a tap, so move to OK now
++        // rather than through STATE_MOVE_TO_OK_BUTTON, which waits on it.
++        if (GetPreviousTextCaretPosition() == last)
++            MoveCursorToOKButton();
++        return FALSE;
++    case CTR_NAMING_KEY_DELETE:
++        DeleteTextCharacter();
++        return FALSE;
++    case CTR_NAMING_KEY_OK:
++        PlaySE(SE_SELECT);
++        sNamingScreen->state = STATE_PRESSED_OK;
++        return TRUE;
++    }
++    return FALSE;
++}
++#endif
++
+ static bool8 HandleKeyboardEvent(void)
+ {
+     u8 input = GetInputEvent();
+     u8 keyRole = GetKeyRoleAtCursorPos();
+ 
++#ifdef PLATFORM_3DS
++    if (sCtrTouchKey != 0)
++    {
++        u16 key = sCtrTouchKey;
++
++        sCtrTouchKey = 0;
++        return CtrNaming_HandleKey(key);
++    }
++#endif
++
+     if (input == INPUT_SELECT)
+     {
+         return SwapKeyboardPage();
 diff --git a/src/overworld.c b/src/overworld.c
 index 339014da46ae8543143edc99ab72bf7496203a0d..23ac1babc04aba172f6a20f110eba177538b3be5 100644
 --- a/src/overworld.c

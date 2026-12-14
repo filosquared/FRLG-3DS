@@ -2,6 +2,9 @@
 
 ## FRLG 3DS — unreleased
 
+- Typing on the touch screen: whenever the game asks for a name, the bottom
+  screen shows a keyboard (letters, case, digits and symbols, SPACE, DEL,
+  OK).
 - Dialogue on the touch screen: while someone talks in the field, the text
   is shown on the bottom screen, at the top screen's size, instead of on the
   top one.

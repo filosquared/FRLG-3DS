@@ -28,6 +28,9 @@ controles) ele reutiliza para Kanto.
 - **Painel de toque** no lugar do menu START: nome do lugar, tempo de jogo,
   dinheiro, sua equipe e botões para POKéDEX, POKéMON, BAG, cartão de
   treinador, SAVE e OPTION.
+- **Teclado na tela de toque**: sempre que o jogo pede um nome, a tela de
+  baixo mostra um teclado com letras, maiúsculas/minúsculas, números e
+  símbolos, ESPAÇO, apagar e OK.
 - **Diálogos na tela de toque**: quando alguém fala, o texto aparece na
   tela de baixo em vez da de cima. Toque nele, ou aperte A ou B, para mostrar
   a página inteira de uma vez; toque numa página pronta para continuar. SKIP

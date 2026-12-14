@@ -130,6 +130,22 @@ choose something. A tap that started while the message was up, or within
 half a second of it closing, doesn't reach the panel, so tapping through a
 conversation doesn't open the party.
 
+### Typing
+
+Whenever the game asks for a name (the player's, the rival's, a nickname, a
+PC box), the touch screen shows a keyboard: QWERTY letters with a case key,
+a page of digits and symbols (the characters the game's own keyboard has),
+SPACE, DEL and OK, and the name so far above them with its empty slots. The
+game's own screen stays on top and fills in as you type; its D-pad keyboard
+still works. Once the name is full the character keys grey out.
+
+The keys go through `naming_screen.c`'s `CtrNaming_Key`, which
+`HandleKeyboardEvent` reads before the game's own input: a character is added
+with the game's `BufferCharacter`, DEL is its `DeleteTextCharacter`, and OK
+moves to `STATE_PRESSED_OK` as the game's OK button does. `CtrNaming_Get`
+gives the panel the title, the name and its length while the naming screen
+runs.
+
 ### The region map
 
 A tap on the header (it shows a MAP badge) swaps the panel for the region

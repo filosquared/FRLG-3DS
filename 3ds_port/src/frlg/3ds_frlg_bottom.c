@@ -47,6 +47,7 @@
 #include "menu.h"
 #include "new_menu_helpers.h"
 #include "text.h"
+#include "naming_screen.h"
 #include "3ds_bottom.h"
 #include "3ds_input.h"
 
@@ -75,6 +76,7 @@ enum
     SCREEN_MAP,     /* the region map, with the player on it */
     SCREEN_ACTIONS, /* in battle: the party and FIGHT/BAG/POKéMON/RUN */
     SCREEN_MOVES,   /* in battle: the four moves and BACK */
+    SCREEN_KEYBOARD, /* the naming screen: a keyboard to type with */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -318,6 +320,7 @@ static const u8 *Ascii(const char *s, u8 *buf, int size)
         else if (c == '/') g = 0xBA;
         else if (c == ':') g = 0xF0;
         else if (c == '.') g = 0xAD;
+        else if (c == ',') g = 0xB8;
         else if (c == '-') g = 0xAE;
         else if (c == '$') g = CHAR_CURRENCY;
         else g = 0x00; /* space */
@@ -369,6 +372,10 @@ typedef struct
     bool8 talking;
     u32 messageHash;
     bool8 skipping, skipDown;
+    /* SCREEN_KEYBOARD */
+    const u8 *nameTitle;
+    u8 name[16];
+    u8 nameMax, kbPage, keyDown;
 } View;
 
 static View sShown, sView;
@@ -552,10 +559,231 @@ static u32 MessageHash(const struct Window *win)
     return h;
 }
 
+static bool8 Inside(int x, int y, int rx, int ry, int rw, int rh);
+
+/* ── The keyboard ──────────────────────────────────────────────────────── */
+
+/*
+ * While a naming screen is up (the player's name, the rival's, a nickname, a
+ * box name), the touch screen is a keyboard: QWERTY letters in either case,
+ * the game's digits and symbols, SPACE, DEL and OK, and the name so far. A
+ * key goes to naming_screen.c (CtrNaming_Key), which takes it as its own
+ * keys: a character as A on it, DEL as B, OK as A on OK.
+ */
+enum { KB_UPPER, KB_LOWER, KB_SYMBOLS };
+enum {
+    KEY_CASE = 1, /* ABC/abc */
+    KEY_PAGE,     /* 123/ABC */
+    KEY_SPACE, KEY_DELETE, KEY_OK,
+    KEY_CHAR = 0x100, /* | the character */
+};
+#define KB_KEY_H 34
+#define KB_ROW_Y(r) (48 + (r) * (KB_KEY_H + 4))
+#define KB_MAX_KEYS 48
+#define KB_NO_KEY 0xFF
+
+typedef struct {
+    s16 x, y, w, h;
+    u16 code;
+} Key;
+
+static u8 sKbPage = KB_UPPER;
+static Key sKeys[KB_MAX_KEYS];
+static u8 sKeyCount;
+static u8 sKeysPage = 0xFF;
+
+static void AddKey(int x, int y, int w, u16 code)
+{
+    if (sKeyCount < KB_MAX_KEYS)
+        sKeys[sKeyCount++] = (Key){ x, y, w, KB_KEY_H, code };
+}
+
+/* A row of character keys, 30 wide on a 32 pitch, centred. */
+static void AddCharRow(int row, const char *ascii)
+{
+    u8 chars[16];
+    int n = 0, x;
+
+    Ascii(ascii, chars, sizeof(chars));
+    while (chars[n] != EOS)
+        ++n;
+    x = (W - n * 32 + 2) / 2;
+    for (int i = 0; i < n; ++i)
+        AddKey(x + i * 32, KB_ROW_Y(row), 30, KEY_CHAR | chars[i]);
+}
+
+static void AddCharCodes(int row, const u8 *chars, int n)
+{
+    int x = (W - n * 32 + 2) / 2;
+
+    for (int i = 0; i < n; ++i)
+        AddKey(x + i * 32, KB_ROW_Y(row), 30, KEY_CHAR | chars[i]);
+}
+
+static void BuildKeys(u8 page)
+{
+    static const u8 sSymbols1[] = {
+        CHAR_EXCL_MARK, CHAR_QUESTION_MARK, CHAR_MALE, CHAR_FEMALE, CHAR_SLASH,
+        CHAR_HYPHEN, CHAR_ELLIPSIS, CHAR_DBL_QUOTE_LEFT, CHAR_DBL_QUOTE_RIGHT,
+    };
+    static const u8 sSymbols2[] = { CHAR_SGL_QUOTE_LEFT, CHAR_SGL_QUOTE_RIGHT, CHAR_PERIOD, CHAR_COMMA };
+
+    if (sKeysPage == page)
+        return;
+    sKeysPage = page;
+    sKeyCount = 0;
+    if (page == KB_SYMBOLS)
+    {
+        AddCharRow(0, "1234567890");
+        AddCharCodes(1, sSymbols1, ARRAY_COUNT(sSymbols1));
+        AddCharCodes(2, sSymbols2, ARRAY_COUNT(sSymbols2));
+    }
+    else
+    {
+        AddCharRow(0, page == KB_UPPER ? "QWERTYUIOP" : "qwertyuiop");
+        AddCharRow(1, page == KB_UPPER ? "ASDFGHJKL" : "asdfghjkl");
+        AddCharRow(2, page == KB_UPPER ? "ZXCVBNM.," : "zxcvbnm.,");
+        AddKey(1, KB_ROW_Y(3), 76, KEY_CASE);
+    }
+    AddKey(79, KB_ROW_Y(3), 162, KEY_SPACE);
+    AddKey(243, KB_ROW_Y(3), 76, KEY_DELETE);
+    AddKey(1, KB_ROW_Y(4), 76, KEY_PAGE);
+    AddKey(79, KB_ROW_Y(4), 240, KEY_OK);
+}
+
+static u8 KeyAt(int x, int y)
+{
+    for (int i = 0; i < sKeyCount; ++i)
+        if (Inside(x, y, sKeys[i].x, sKeys[i].y, sKeys[i].w, sKeys[i].h))
+            return i;
+    return KB_NO_KEY;
+}
+
+static int NameLength(const View *v)
+{
+    int n = 0;
+
+    while (n < v->nameMax && v->name[n] != EOS)
+        ++n;
+    return n;
+}
+
+static bool8 ReadKeyboard(View *v)
+{
+    const u8 *title, *text;
+    u8 max;
+
+    if (!CtrNaming_Get(&title, &text, &max))
+        return FALSE;
+    v->screen = SCREEN_KEYBOARD;
+    v->nameTitle = title;
+    if (max > sizeof(v->name) - 1)
+        max = sizeof(v->name) - 1;
+    v->nameMax = max;
+    memset(v->name, EOS, sizeof(v->name));
+    for (int i = 0; i < max && text[i] != EOS; ++i)
+        v->name[i] = text[i];
+    v->kbPage = sKbPage;
+    v->keyDown = KB_NO_KEY;
+    BuildKeys(sKbPage);
+    return TRUE;
+}
+
+static const u8 *KeyLabel(const Key *k, const View *v, u8 *buf, int size)
+{
+    switch (k->code)
+    {
+    case KEY_CASE:   return Ascii(v->kbPage == KB_UPPER ? "abc" : "ABC", buf, size);
+    case KEY_PAGE:   return Ascii(v->kbPage == KB_SYMBOLS ? "ABC" : "123", buf, size);
+    case KEY_SPACE:  return Ascii("SPACE", buf, size);
+    case KEY_DELETE: return Ascii("DEL", buf, size);
+    case KEY_OK:     return Ascii("OK", buf, size);
+    }
+    buf[0] = k->code & 0xFF;
+    buf[1] = EOS;
+    return buf;
+}
+
+static void DrawKeyboard(const View *v)
+{
+    bool8 full = NameLength(v) >= v->nameMax;
+    int boxW = 8 + v->nameMax * 14, boxX = (W - boxW) / 2;
+    u8 buf[16];
+
+    BuildKeys(v->kbPage);
+    /* The title and the name so far, with a dash for each letter left */
+    if (v->nameTitle != NULL)
+        DrawStrCentred(&sSmall, v->nameTitle, W / 2, 2, C_WHITE, C_WHITE_SHADOW);
+    Panel(boxX, 17, boxW, 26, C_CARD_EDGE, C_CARD);
+    for (int i = 0; i < v->nameMax; ++i)
+    {
+        int cx = boxX + 4 + i * 14 + 7;
+
+        if (v->name[i] != EOS)
+        {
+            buf[0] = v->name[i];
+            buf[1] = EOS;
+            DrawStrCentred(&sNormal, buf, cx, 22, C_TEXT, C_TEXT_SHADOW);
+        }
+        else
+        {
+            FillRect(cx - 5, 38, 10, 2, i == NameLength(v) ? C_HP_RED : C_CARD_SHADE);
+        }
+    }
+    for (int i = 0; i < sKeyCount; ++i)
+    {
+        const Key *k = &sKeys[i];
+        bool8 on = !(full && (k->code & KEY_CHAR || k->code == KEY_SPACE));
+        bool8 down = on && v->keyDown == i;
+        u16 fill = !on ? C_BUTTON_OFF : down ? C_BUTTON_DOWN : k->code == KEY_OK ? C_HP_GREEN : C_BUTTON;
+        int lip = down ? 0 : 3;
+
+        Panel(k->x, k->y, k->w, k->h, C_BUTTON_EDGE, fill);
+        if (lip)
+            FillRect(k->x + 2, k->y + k->h - 2 - lip, k->w - 4, lip, on ? C_BUTTON_LIP : Mix(C_BUTTON_OFF, 0, 1, 4));
+        DrawStrCentred(&sNormal, KeyLabel(k, v, buf, sizeof(buf)), k->x + k->w / 2,
+                       k->y + (k->h - 14) / 2 - (down ? 0 : 1),
+                       on ? C_TEXT : C_TEXT_OFF, on ? C_TEXT_SHADOW : Mix(C_BUTTON_OFF, C_TEXT_OFF, 1, 3));
+    }
+}
+
+static void KeyboardTap(const View *v, int x, int y)
+{
+    u8 i = KeyAt(x, y);
+    u16 code;
+
+    if (i == KB_NO_KEY)
+        return;
+    code = sKeys[i].code;
+    switch (code)
+    {
+    case KEY_CASE:
+        sKbPage = sKbPage == KB_UPPER ? KB_LOWER : KB_UPPER;
+        break;
+    case KEY_PAGE:
+        sKbPage = sKbPage == KB_SYMBOLS ? KB_UPPER : KB_SYMBOLS;
+        break;
+    case KEY_SPACE:
+        CtrNaming_Key(CTR_NAMING_KEY_CHAR | CHAR_SPACE);
+        break;
+    case KEY_DELETE:
+        CtrNaming_Key(CTR_NAMING_KEY_DELETE);
+        break;
+    case KEY_OK:
+        CtrNaming_Key(CTR_NAMING_KEY_OK);
+        break;
+    default:
+        CtrNaming_Key(CTR_NAMING_KEY_CHAR | (code & 0xFF));
+        break;
+    }
+}
+
 static void ReadView(View *v)
 {
     memset(v, 0, sizeof(*v));
     v->pressed = NO_ACTION;
+    if (ReadKeyboard(v))
+        return;
     if (gMain.callback1 == CB1_Overworld) /* the field has run: a game is under way */
         sInGame = TRUE;
     v->inGame = sInGame;
@@ -1348,6 +1576,11 @@ static void Draw(const View *v)
     if (!sBackdropReady)
         BuildBackdrop();
     memcpy(sCanvas, sBackdrop, sizeof(sCanvas));
+    if (v->screen == SCREEN_KEYBOARD)
+    {
+        DrawKeyboard(v);
+        return;
+    }
     if (!v->inGame)
     {
         DrawIdle();
@@ -1420,6 +1653,9 @@ static void Released(const View *v, int x, int y)
         else if (HeaderAt(x, y))
             sShowMap = TRUE;
         break;
+    case SCREEN_KEYBOARD:
+        KeyboardTap(v, x, y);
+        break;
     case SCREEN_MAP:
         if (HeaderAt(x, y) || Inside(x, y, CLOSE_X, CLOSE_Y, CLOSE_W, CLOSE_H)
          || Inside(x, y, MAP_X, MAP_Y, ART_W, ART_H))
@@ -1470,6 +1706,9 @@ static void HandleTouch(View *v)
                 break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
             v->cardsPressed = CardsAt(sTouchX, sTouchY) && ((v->enabled >> ACT_POKEMON) & 1);
+            break;
+        case SCREEN_KEYBOARD:
+            v->keyDown = KeyAt(sTouchX, sTouchY);
             break;
         case SCREEN_ACTIONS:
             v->battlePressed = ActionAt(sTouchX, sTouchY);
