@@ -52,6 +52,8 @@
 #include "naming_screen.h"
 #include "3ds_bottom.h"
 #include "3ds_input.h"
+#include "3ds_platform.h"
+#include "3ds_log.h"
 
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
@@ -177,11 +179,14 @@ static u16 Rgb565(u16 bgr)
     return (r << 11) | (((g << 1) | (g >> 4)) << 5) | b;
 }
 
-static u16 Mix(u16 a, u16 b, int t, int n)
+/* a and b mixed, t of n towards b: one division at most (none for 16ths),
+ * as the 3DS's CPU has no divide instruction and this runs per pixel. */
+static inline u16 Mix(u16 a, u16 b, int t, int n)
 {
-    int r = ((a >> 11) * (n - t) + (b >> 11) * t) / n;
-    int g = (((a >> 5) & 63) * (n - t) + ((b >> 5) & 63) * t) / n;
-    int bl = ((a & 31) * (n - t) + (b & 31) * t) / n;
+    int w = n == 16 ? t << 4 : n == 2 ? t << 7 : (t << 8) / n, v = 256 - w;
+    int r = ((a >> 11) * v + (b >> 11) * w) >> 8;
+    int g = (((a >> 5) & 63) * v + ((b >> 5) & 63) * w) >> 8;
+    int bl = ((a & 31) * v + (b & 31) * w) >> 8;
     return (u16)((r << 11) | (g << 5) | bl);
 }
 
@@ -342,77 +347,116 @@ static inline u16 Get(int x, int y)
     return sDst[x * sDstH + (sDstH - 1 - y)];
 }
 
-/* Coverage, in sixteenths, of pixel (px, py) by a rounded box of radius r
- * whose corner circle is centred at (cx, cy) in quarter pixels: 4x4
- * samples. */
-static int CornerCover(int px, int py, int cx, int cy, int r4)
+/* dst towards src by a sixteenths: the three channels at once, spread
+ * apart in a word (green above, red and blue below), one multiply. */
+static inline u16 Blend565(u16 dst, u16 src, int a)
 {
-    int n = 0;
+    u32 d = (dst | (u32)dst << 16) & 0x07E0F81F;
+    u32 s = (src | (u32)src << 16) & 0x07E0F81F;
+    u32 r = (d + (((s - d) * (u32)(a << 1)) >> 5)) & 0x07E0F81F;
 
-    for (int sy = 0; sy < 4; ++sy)
-        for (int sx = 0; sx < 4; ++sx)
-        {
-            int dx = px * 4 + sx * 1 + 0 - cx, dy = py * 4 + sy - cy;
-
-            /* sample centres are at +0.5 quarter: compare doubled */
-            dx = dx * 2 + 1, dy = dy * 2 + 1;
-            if (dx * dx + dy * dy <= r4 * r4 * 4)
-                ++n;
-        }
-    return n;
+    return (u16)(r | r >> 16);
 }
+
+/* Coverage, in sixteenths, of the pixels of a corner of radius r: row i and
+ * column j of the top-left corner, counted from its outer edges (4x4
+ * samples against the circle). The other corners are its mirror images.
+ * Made once a radius. */
+#define COVER_MAX_R 20
+static u8 sCover[COVER_MAX_R + 1][COVER_MAX_R][COVER_MAX_R];
+static bool8 sCoverMade[COVER_MAX_R + 1];
+
+static const u8 *CoverRow(int r, int i)
+{
+    if (!sCoverMade[r])
+    {
+        for (int ci = 0; ci < r; ++ci)
+            for (int cj = 0; cj < r; ++cj)
+            {
+                int n = 0;
+
+                for (int sy = 0; sy < 4; ++sy)
+                    for (int sx = 0; sx < 4; ++sx)
+                    {
+                        /* sample centres, in eighths, from the circle's centre */
+                        int dx = ((cj - r) * 4 + sx) * 2 + 1, dy = ((ci - r) * 4 + sy) * 2 + 1;
+
+                        if (dx * dx + dy * dy <= r * r * 64)
+                            ++n;
+                    }
+                sCover[r][ci][cj] = n;
+            }
+        sCoverMade[r] = TRUE;
+    }
+    return sCover[r][i];
+}
+
+/* Rows above this are left out of SoftBox: a shadow, of which only the part
+ * under its box's bottom shows. */
+static int sRowFrom = -32768;
 
 /* A rounded box with smooth corners, its rows shaded from top to mid to
  * bottom (a step at mid when topMid and midBottom differ), laid over the
  * canvas with alpha 0..16. */
 static void SoftBox(int x, int y, int w, int h, int r, u16 top, u16 topMid, u16 midBottom, u16 bottom, int alpha)
 {
-    int half = h / 2;
+    /* Column by column, as the canvas is laid out: each row's colour made
+     * once, the corners' rows weighed by their coverage. */
+    u16 rowColour[256];
+    int half = h / 2, i0, i1;
 
-    if (w <= 0 || h <= 0)
+    if (w <= 0 || h <= 0 || h > 256)
         return;
     if (r * 2 > h) r = h / 2;
     if (r * 2 > w) r = w / 2;
-    for (int i = 0; i < h; ++i)
+    if (r > COVER_MAX_R) r = COVER_MAX_R;
+    if (r > 0)
+        CoverRow(r, 0);
+    i0 = 0;
+    if (y + i0 < 0) i0 = -y;
+    if (y + i0 < sRowFrom) i0 = sRowFrom - y;
+    i1 = h;
+    if (y + i1 > sDstH) i1 = sDstH - y;
+    if (i0 >= i1)
+        return;
+    for (int i = i0; i < i1; ++i)
+        rowColour[i] = i < half ? Mix(top, topMid, i, half > 1 ? half - 1 : 1)
+                                : Mix(midBottom, bottom, i - half, h - half > 1 ? h - half - 1 : 1);
+    for (int j = 0; j < w; ++j)
     {
-        int py = y + i;
-        u16 c = i < half ? Mix(top, topMid, i, half > 1 ? half - 1 : 1)
-                         : Mix(midBottom, bottom, i - half, h - half > 1 ? h - half - 1 : 1);
-        bool8 corner = i < r || i >= h - r;
+        int px = x + j;
+        u16 *column;
+        bool8 edge = j < r || j >= w - r;
+        int jj = j < r ? j : w - 1 - j;
 
-        if ((unsigned)py >= (unsigned)sDstH)
+        if ((unsigned)px >= (unsigned)sDstW)
             continue;
-        for (int j = 0; j < w; ++j)
+        /* row y of this column is column[-y] */
+        column = sDst + px * sDstH + (sDstH - 1) - y;
+        for (int i = i0; i < i1; ++i)
         {
-            int px = x + j, cov = 16;
+            int cov = 16;
 
-            if ((unsigned)px >= (unsigned)sDstW)
-                continue;
-            if (corner && (j < r || j >= w - r))
+            if (edge && (i < r || i >= h - r))
             {
-                int cx = (j < r ? x + r : x + w - r) * 4;
-                int cy = (i < r ? y + r : y + h - r) * 4;
-
-                cov = CornerCover(px, py, cx, cy, r * 4);
+                cov = sCover[r][i < r ? i : h - 1 - i][jj];
                 if (!cov)
                     continue;
             }
             else if (alpha >= 16)
             {
-                /* the straight part: a run of the same colour */
-                int k = j + 1, end = corner ? w - r : w;
+                /* the straight run down to the bottom corner */
+                int end = edge ? h - r : h;
+                u16 *p = column - i;
 
-                while (k < end && x + k < sDstW)
-                    ++k;
-                if (alpha >= 16)
-                {
-                    FillRect(px, py, k - j, 1, c);
-                    j = k - 1;
-                    continue;
-                }
+                if (end > i1) end = i1;
+                for (; i < end; ++i)
+                    *p-- = rowColour[i];
+                --i;
+                continue;
             }
-            cov = cov * alpha / 16;
-            Put(px, py, cov >= 16 ? c : Mix(Get(px, py), c, cov, 16));
+            cov = cov * alpha >> 4;
+            column[-i] = cov >= 16 ? rowColour[i] : Blend565(column[-i], rowColour[i], cov);
         }
     }
 }
@@ -420,6 +464,15 @@ static void SoftBox(int x, int y, int w, int h, int r, u16 top, u16 topMid, u16 
 static void FlatBox(int x, int y, int w, int h, int r, u16 c, int alpha)
 {
     SoftBox(x, y, w, h, r, c, c, c, c, alpha);
+}
+
+/* The shadow of a box at (x, y, w, h), cast dy below it: only the rows that
+ * show under the box's bottom (its rounded corners and below). */
+static void Shadow(int x, int y, int w, int h, int r, int dy, int alpha)
+{
+    sRowFrom = y + h - r;
+    FlatBox(x + 1, y + dy, w, h, r, C_BLACK, alpha);
+    sRowFrom = -32768;
 }
 
 /* A battle button after Black 2 and White 2: a soft shadow under it, a dark
@@ -434,7 +487,7 @@ static void BattleButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8
     if (down)
         y += 2;
     else
-        FlatBox(x + 1, y + 3, w, h, r, C_BLACK, 7);
+        Shadow(x, y, w, h, r, 3, 7);
     if (ring)
     {
         FlatBox(x - 4, y - 4, w + 8, h + 8, r + 4, C_RING_GLOW, 16);
@@ -490,7 +543,7 @@ static void DrawLabel(const Font *font, const u8 *str, int cx, int y, int scale,
 /* A card's frame: a shadow, a dark rim and a face shaded top to bottom. */
 static void CardFace(int x, int y, int w, int h, u16 top, u16 bottom)
 {
-    FlatBox(x + 1, y + 2, w, h, 7, C_BLACK, 6);
+    Shadow(x, y, w, h, 7, 2, 6);
     FlatBox(x, y, w, h, 7, C_CARD_RIM, 16);
     SoftBox(x + 1, y + 1, w - 2, h - 2, 6, top, Mix(top, bottom, 1, 3), Mix(top, bottom, 1, 2), bottom, 16);
     FillRect(x + 7, y + 2, w - 14, 1, Mix(top, C_WHITE, 1, 2));
@@ -1113,9 +1166,14 @@ static void ReadView(View *v)
             if (CtrStartMenu_Has(a))
                 v->enabled |= 1 << a;
     }
-    v->iconFrame = (sFrame / 16) & 1;
     if (gMain.inBattle)
     {
+        /* The battle screens show neither the party nor the header: their
+         * changes (the clock, an HP) are no reason to draw them again. */
+        memset(v->party, 0, sizeof(v->party));
+        v->hours = v->minutes = 0;
+        v->money = 0;
+        v->enabled = 0;
         u8 menu = CtrBattle_Menu();
 
         v->screen = menu == 2 ? SCREEN_MOVES : SCREEN_ACTIONS;
@@ -1126,7 +1184,8 @@ static void ReadView(View *v)
         {
             const struct Window *win = BattleMessageWindow();
 
-            if (win != NULL)
+            /* the moves screen doesn't show the text */
+            if (win != NULL && v->screen == SCREEN_ACTIONS)
                 v->messageHash = MessageHash(win);
         }
         if (menu == 2)
@@ -1151,6 +1210,9 @@ static void ReadView(View *v)
             v->messageHash = MessageHash(win);
         }
     }
+    /* The party's icons move only where the cards show. */
+    if (!v->talking)
+        v->iconFrame = (sFrame / 16) & 1;
     /* Only where the game could open its own map: the field, free. */
     if (sShowMap && FieldIsFree())
         sRegion = CtrRegionMap_Locate(&sMapX, &sMapY);
@@ -1161,6 +1223,7 @@ static void ReadView(View *v)
         v->mapX = sMapX;
         v->mapY = sMapY;
         v->markerShown = (sFrame / 24) & 1 ? FALSE : TRUE;
+        v->iconFrame = 0;
     }
 }
 
@@ -1329,6 +1392,21 @@ static const char *StatusTag(const MonView *m, u16 *colour)
     return NULL;
 }
 
+/* Under each card's icon, as DrawCard left it before the icon: an icon's
+ * next frame is that and the icon, not the whole card. */
+#define ICON_UNDER 32
+static u16 sIconUnder[PARTY_SIZE][ICON_UNDER * ICON_UNDER];
+
+static void DrawCardIcon(int i, const MonView *m, u8 frame)
+{
+    int x = CARD_X(i), y = CARD_Y(i);
+
+    for (int c = 0; c < ICON_UNDER; ++c)
+        memcpy(&sCanvas[(x + 3 + c) * H + (H - (y + 2 + ICON_UNDER))], &sIconUnder[i][c * ICON_UNDER],
+               ICON_UNDER * sizeof(u16));
+    DrawIcon(m, x + 3, y + 2, m->isEgg || m->hp == 0 ? 0 : frame);
+}
+
 static void DrawCard(int i, const MonView *m, u8 frame, bool8 pressed)
 {
     int x = CARD_X(i), y = CARD_Y(i);
@@ -1350,6 +1428,10 @@ static void DrawCard(int i, const MonView *m, u8 frame, bool8 pressed)
     CardFace(x, y, CARD_W, CARD_H, top, bottom);
     /* the icon on a round plate */
     FlatBox(x + 4, y + 4, 30, 30, 15, Mix(bottom, C_CARD_RIM, 1, 5), 16);
+    /* what's under the icon, for its next frame (DrawCardIcon) */
+    for (int c = 0; c < ICON_UNDER; ++c)
+        memcpy(&sIconUnder[i][c * ICON_UNDER], &sCanvas[(x + 3 + c) * H + (H - (y + 2 + ICON_UNDER))],
+               ICON_UNDER * sizeof(u16));
     DrawIcon(m, x + 3, y + 2, m->isEgg || m->hp == 0 ? 0 : frame);
     DrawStr(&sNormal, m->name, x + 38, y + 3, C_TEXT, C_TEXT_SHADOW);
     if (m->isEgg)
@@ -1634,7 +1716,7 @@ static void DrawMap(const View *v)
     u8 buf[12];
 
     LoadMapArt(v->region);
-    FlatBox(MAP_X - 3, MAP_Y - 1, ART_W + 6, ART_H + 6, 6, C_BLACK, 7);
+    Shadow(MAP_X - 4, MAP_Y - 4, ART_W + 8, ART_H + 8, 6, 3, 7);
     FlatBox(MAP_X - 4, MAP_Y - 4, ART_W + 8, ART_H + 8, 6, C_CARD_RIM, 16);
     FlatBox(MAP_X - 3, MAP_Y - 3, ART_W + 6, ART_H + 6, 5, C565(0xC8, 0xD4, 0xE0), 16);
     for (int y = 0; y < ART_H; ++y)
@@ -1867,6 +1949,11 @@ static void DrawSkip(bool8 skipping, bool8 down)
 #define C_PAGE_TOP   C565(0xFF, 0xFF, 0xFF)
 #define C_PAGE_FOOT  C565(0xE4, 0xEA, 0xF2)
 
+/* The empty box last drawn and where (sBoxKey), over the backdrop: the
+ * rows it covers, as the canvas has them. */
+static u16 sBoxCache[W * H] __attribute__((aligned(32)));
+static u32 sBoxKey = 0xFFFFFFFF;
+
 static void DrawPage(const struct Window *win, int rx, int ry, int rw, int rh)
 {
     u16 pal[16];
@@ -1921,12 +2008,32 @@ static void DrawPage(const struct Window *win, int rx, int ry, int rw, int rh)
         g[i] = (pal[i] >> 5) & 63;
         b[i] = pal[i] & 31;
     }
-    /* the box */
-    FlatBox(rx + 1, ry + 3, rw, rh, 10, C_BLACK, 7);
-    FlatBox(rx, ry, rw, rh, 10, C_PAGE_RIM, 16);
-    FlatBox(rx + 2, ry + 2, rw - 4, rh - 4, 8, C_PAGE_LINE, 16);
-    SoftBox(rx + 4, ry + 4, rw - 8, rh - 8, 6, C_PAGE_TOP, Mix(C_PAGE_TOP, C_PAGE_FOOT, 1, 2), Mix(C_PAGE_TOP, C_PAGE_FOOT, 1, 2),
-            C_PAGE_FOOT, 16);
+    /* the box, empty, over the backdrop: drawn once, then copied (a letter
+     * printed redraws the page alone) */
+    {
+        int y0 = ry, y1 = ry + rh + 4 > H ? H : ry + rh + 4;
+        u32 key = (u32)rx | (u32)ry << 9 | (u32)rw << 17 | (u32)(rh & 0x7F) << 25;
+
+        if (sDst == sCanvas && sBoxKey == key)
+        {
+            for (int x = 0; x < W; ++x)
+                memcpy(&sCanvas[x * H + (H - y1)], &sBoxCache[x * H + (H - y1)], (y1 - y0) * sizeof(u16));
+        }
+        else
+        {
+            Shadow(rx, ry, rw, rh, 10, 3, 7);
+            FlatBox(rx, ry, rw, rh, 10, C_PAGE_RIM, 16);
+            FlatBox(rx + 2, ry + 2, rw - 4, rh - 4, 8, C_PAGE_LINE, 16);
+            SoftBox(rx + 4, ry + 4, rw - 8, rh - 8, 6, C_PAGE_TOP, Mix(C_PAGE_TOP, C_PAGE_FOOT, 1, 2),
+                    Mix(C_PAGE_TOP, C_PAGE_FOOT, 1, 2), C_PAGE_FOOT, 16);
+            if (sDst == sCanvas)
+            {
+                for (int x = 0; x < W; ++x)
+                    memcpy(&sBoxCache[x * H + (H - y1)], &sCanvas[x * H + (H - y1)], (y1 - y0) * sizeof(u16));
+                sBoxKey = key;
+            }
+        }
+    }
     n = FindWords();
     /* At 2x if it fits */
     sPageW = (rw - 24) / 2;
@@ -2101,6 +2208,10 @@ static u16 sBands[BANDS_W * BAND_H * 2] __attribute__((aligned(32)));
 static struct CtrBattlerInfo sBandInfo[MAX_BATTLERS_COUNT];
 static bool8 sBandShown[MAX_BATTLERS_COUNT];
 static bool8 sBandsOn;
+/* What the last redraw of the bands took, drawn and drawn and sent (the
+ * frame log's). */
+static float sBandDrawMs, sBandMs, sDrawMs, sBlitMs;
+static uint64_t sBandTicks;
 
 static void DrawTypeTag(int x, int y, u8 type)
 {
@@ -2265,11 +2376,14 @@ static void UpdateBands(bool8 battle)
         return;
     memcpy(sBandShown, shown, sizeof(shown));
     memcpy(sBandInfo, info, sizeof(info));
+    sBandTicks = CtrPlatform_Ticks();
     Target(sBands, BANDS_W, BAND_H * 2);
     DrawBand(0, TRUE);
     DrawBand(BAND_H, FALSE);
     Target(sCanvas, W, H);
+    sBandDrawMs = CtrPlatform_TickMs(CtrPlatform_Ticks() - sBandTicks);
     CtrVideo_SetStageBands(sBands, BANDS_W, BAND_H);
+    sBandMs = CtrPlatform_TickMs(CtrPlatform_Ticks() - sBandTicks);
     sBandsOn = TRUE;
 }
 
@@ -2432,7 +2546,30 @@ void CtrBottom_Init(void)
     sDirty = TRUE;
 }
 
+static void FrameBody(void);
+
+/* Each frame, timed: a frame that takes the panel long (a redraw at a
+ * letter, a battle menu) is logged, the slowest so far and any over 8 ms,
+ * with what it showed. */
 void CtrBottom_Frame(void)
+{
+    static float peak;
+    uint64_t start = CtrPlatform_Ticks();
+    float ms;
+
+    sBandMs = sBandDrawMs = sDrawMs = sBlitMs = 0;
+    FrameBody();
+    ms = CtrPlatform_TickMs(CtrPlatform_Ticks() - start);
+    if (ms > peak + 0.25f || ms > 8.0f)
+    {
+        if (ms > peak)
+            peak = ms;
+        CtrLog_Write(CTR_LOG_VIDEO, "bottom: frame %.2f ms (peak %.2f) screen %u talking %u bands %.2f (drawn %.2f) "
+                     "redraw %.2f sent %.2f", ms, peak, sView.screen, sView.talking, sBandMs, sBandDrawMs, sDrawMs, sBlitMs);
+    }
+}
+
+static void FrameBody(void)
 {
     ++sFrame;
     if (sRequest != NO_ACTION && --sRequestFrames == 0)
@@ -2508,21 +2645,22 @@ void CtrBottom_Frame(void)
             sShown = sView;
             for (int i = 0; i < PARTY_SIZE; ++i)
                 if (sView.party[i].species != SPECIES_NONE)
-                {
-                    /* the backdrop under it first: its shadow is laid over it */
-                    for (int x = CARD_X(i); x < CARD_X(i) + CARD_W + 2; ++x)
-                        memcpy(&sCanvas[x * H + (H - (CARD_Y(i) + CARD_H + 3))],
-                               &sBattleBack[x * H + (H - (CARD_Y(i) + CARD_H + 3))], (CARD_H + 3) * sizeof(u16));
-                    DrawCard(i, &sView.party[i], sView.iconFrame, sView.cardsPressed);
-                }
+                    DrawCardIcon(i, &sView.party[i], sView.iconFrame);
             CtrBottom_BlitRect(sCanvas, 0, CARD_Y(0), W, CARDS_BOTTOM);
             return;
         }
     }
     sShown = sView;
     sDirty = FALSE;
-    Draw(&sView);
-    CtrBottom_Blit(sCanvas, 0, W);
+    {
+        uint64_t t0 = CtrPlatform_Ticks(), copy, flush;
+
+        Draw(&sView);
+        sDrawMs = CtrPlatform_TickMs(CtrPlatform_Ticks() - t0);
+        CtrBottom_Blit(sCanvas, 0, W);
+        CtrBottom_LastBlitTicks(&copy, &flush);
+        sBlitMs = CtrPlatform_TickMs(copy + flush);
+    }
 }
 
 void CtrBottom_SoftReset(void)

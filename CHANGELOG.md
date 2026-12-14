@@ -23,6 +23,10 @@
   POKéMON along the bottom, in yellow, blue and green, on a dark backdrop.
   FIGHT turns them into four glossy move buttons in their type's colour,
   with the type and PP, and a CANCEL bar.
+- Smoother play on the Old 3DS: the touch screen is drawn much faster
+  (cached text boxes and icon backgrounds, a faster blend for the rounded
+  corners and shadows, and no redraws for values that do not show), so it
+  no longer holds up the game's frames during animations.
 - Text boxes on the touch screen are white and rounded, as in Black 2 and
   White 2, with dark text at twice the GBA's size, crisp instead of
   smoothed (1.5x only for a page too long for 2x).
