@@ -52,6 +52,20 @@ START menu:
 
 Before a game is under way (intro, title, new game) it shows a Poké Ball.
 
+A tap on the header (it shows a MAP badge) swaps the panel for the region
+map: the game's own map art for the region the player is in (Kanto or one of
+the Sevii maps) with the player's icon blinking where the game's own map
+would put its cursor (`region_map.c`'s `CtrRegionMap_Locate` and
+`CtrRegionMap_Art`). Another tap on the header, the map or CLOSE goes back.
+
+In battle the panel keeps the party and shows the battle menu's four
+choices, FIGHT, BAG, POKéMON and RUN, lit while the game is waiting for one.
+FIGHT's menu becomes four move buttons coloured by type, with their PP and
+the game's cursor ringed, and BACK. A tap moves the game's own cursor and
+presses A (or B for BACK) inside `battle_controller_player.c`'s menu
+handlers, so the game does everything else as usual; `CtrBattle_Menu` finds
+the player's battler waiting in a menu.
+
 A button doesn't run its entry itself: it leaves a request that the field
 takes where it would open the START menu (`field_control_avatar.c`), so
 only when the player is free to, and `start_menu.c`'s `CtrStartMenu_Open`
@@ -76,8 +90,9 @@ Places where FireRed relies on GBA behaviour that the port does not have
   address 0 (`main.c`).
 - The DMA3 queue is serviced while a loop waits on it, and has no VBlank
   budget (`bg.c`, `dma3_manager.c`): the in-frame map load waits on it.
-- The naming screen and the trainer card stop their VBlank callbacks before
-  freeing their state (`naming_screen.c`, `trainer_card.c`).
+- The naming screen, the trainer card and the battle transitions stop their
+  blank callbacks before freeing their state (`naming_screen.c`,
+  `trainer_card.c`, `battle_transition.c`).
 - No wireless adapter: `InitRFU` is skipped and `IsWirelessAdapterConnected`
   returns FALSE (`main.c`, `link.c`).
 - A map with no object events has a NULL list; the scripts aren't copied
@@ -89,6 +104,5 @@ does at power-on: Oak's speech uses BG2 without setting it.
 ## Next steps
 
 1. Play further (first battle, Viridian City) in Azahar, and try it on hardware.
-2. Bottom screen: battle buttons, and the region map.
-3. Widescreen field view.
-4. Bring Emerald features over one at a time.
+2. Widescreen field view.
+3. Bring Emerald features over one at a time.

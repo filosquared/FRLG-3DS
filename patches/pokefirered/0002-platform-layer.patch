@@ -629,6 +629,152 @@ index b4f710f36449c46946294d0df3d61d493d5c0d1f..8e6c8098652d565abe70d60e017ef330
  const u16 mxMaxTime[] =
  {
        10, 65469, TIMER_ENABLE | TIMER_INTR_ENABLE | TIMER_256CLK,
+diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
+index d8e1fe71e4e06303476313c15ab371fee1f82139..7e7d978dd22d85347497bbab8d0aab278f7668f0 100644
+--- a/src/battle_controller_player.c
++++ b/src/battle_controller_player.c
+@@ -216,13 +216,75 @@ static void CompleteOnBattlerSpritePosX_0(void)
+         PlayerBufferExecCompleted();
+ }
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen's battle buttons (3ds_frlg_bottom.c). A tap is 0-3 for an
++// action or a move, CTR_BATTLE_TAP_BACK to leave the move menu, or 0xFF.
++#define CTR_BATTLE_TAP_BACK 4
++unsigned char CtrBottom_TakeBattleTap(void);
++static void HandleInputChooseAction(void);
++
++// Which of the player's menus is waiting: 1 the actions, 2 the moves, 0 none.
++// gActiveBattler is whichever controller ran last when the bottom screen
++// looks, so find the player's battler that is waiting in a menu.
++static u8 sCtrMenuBattler;
++
++u8 CtrBattle_Menu(void)
++{
++    u8 b;
++
++    if (!gMain.inBattle)
++        return 0;
++    for (b = 0; b < gBattlersCount; b++)
++    {
++        if (!(gBattleControllerExecFlags & gBitTable[b]) || GetBattlerSide(b) != B_SIDE_PLAYER)
++            continue;
++        sCtrMenuBattler = b;
++        if (gBattlerControllerFuncs[b] == HandleInputChooseAction)
++            return 1;
++        if (gBattlerControllerFuncs[b] == HandleInputChooseMove)
++            return 2;
++    }
++    return 0;
++}
++
++// The move menu's moves, its cursor and how many there are to choose from.
++const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count)
++{
++    *cursor = gMoveSelectionCursor[sCtrMenuBattler];
++    *count = gNumberOfMovesToChoose;
++    return (const struct ChooseMoveStruct *)(&gBattleBufferA[sCtrMenuBattler][4]);
++}
++#endif
++
+ static void HandleInputChooseAction(void)
+ {
++#ifdef PLATFORM_3DS
++    bool8 tapA = FALSE;
++#define CTR_A_PRESSED (tapA || JOY_NEW(A_BUTTON))
++#else
++#define CTR_A_PRESSED JOY_NEW(A_BUTTON)
++#endif
+     u16 itemId = gBattleBufferA[gActiveBattler][2] | (gBattleBufferA[gActiveBattler][3] << 8);
+ 
+     DoBounceEffect(gActiveBattler, BOUNCE_HEALTHBOX, 7, 1);
+     DoBounceEffect(gActiveBattler, BOUNCE_MON, 7, 1);
+-    if (JOY_NEW(A_BUTTON))
++#ifdef PLATFORM_3DS
++    {
++        u8 tap = CtrBottom_TakeBattleTap();
++
++        if (tap < 4)
++        {
++            if (tap != gActionSelectionCursor[gActiveBattler])
++            {
++                ActionSelectionDestroyCursorAt(gActionSelectionCursor[gActiveBattler]);
++                gActionSelectionCursor[gActiveBattler] = tap;
++                ActionSelectionCreateCursorAt(tap, 0);
++            }
++            tapA = TRUE;
++        }
++    }
++#endif
++    if (CTR_A_PRESSED)
+     {
+         PlaySE(SE_SELECT);
+ 
+@@ -439,8 +501,34 @@ void HandleInputChooseMove(void)
+     bool32 canSelectTarget = FALSE;
+     struct ChooseMoveStruct *moveInfo = (struct ChooseMoveStruct *)(&gBattleBufferA[gActiveBattler][4]);
+ 
++#ifdef PLATFORM_3DS
++    bool8 tapA = FALSE, tapB = FALSE;
++#endif
++
+     PreviewDeterminativeMoveTargets();
+-    if (JOY_NEW(A_BUTTON))
++#ifdef PLATFORM_3DS
++    {
++        u8 tap = CtrBottom_TakeBattleTap();
++
++        if (tap == CTR_BATTLE_TAP_BACK)
++        {
++            tapB = TRUE;
++        }
++        else if (tap < gNumberOfMovesToChoose)
++        {
++            if (tap != gMoveSelectionCursor[gActiveBattler])
++            {
++                MoveSelectionDestroyCursorAt(gMoveSelectionCursor[gActiveBattler]);
++                gMoveSelectionCursor[gActiveBattler] = tap;
++                MoveSelectionCreateCursorAt(tap, 0);
++                MoveSelectionDisplayPpNumber();
++                MoveSelectionDisplayMoveType();
++            }
++            tapA = TRUE;
++        }
++    }
++#endif
++    if (CTR_A_PRESSED)
+     {
+         u8 moveTarget;
+ 
+@@ -500,7 +588,11 @@ void HandleInputChooseMove(void)
+             gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]].callback = SpriteCB_ShowAsMoveTarget;
+         }
+     }
++#ifdef PLATFORM_3DS
++    else if (tapB || JOY_NEW(B_BUTTON))
++#else
+     else if (JOY_NEW(B_BUTTON))
++#endif
+     {
+         PlaySE(SE_SELECT);
+         BtlController_EmitTwoReturnValues(1, 10, 0xFFFF);
+diff --git a/src/battle_transition.c b/src/battle_transition.c
+index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295285264fe 100644
+--- a/src/battle_transition.c
++++ b/src/battle_transition.c
+@@ -631,6 +631,12 @@ bool8 IsBattleTransitionDone(void)
+     if (gTasks[taskId].tTransitionDone)
+     {
+         InitTransitionData();
++#ifdef PORTABLE
++        // The effects' blank callbacks read sTransitionData; on a GBA a read
++        // of the freed (NULL) pointer is harmless, here it faults.
++        SetVBlankCallback(NULL);
++        SetHBlankCallback(NULL);
++#endif
+         FREE_AND_SET_NULL(sTransitionData);
+         DestroyTask(taskId);
+         return TRUE;
 diff --git a/src/bg.c b/src/bg.c
 index aa11ae01f87242edecc5656bb6649b04e319357a..d14674db8370b5f275c92a387e7ae68c05bc00ba 100644
 --- a/src/bg.c
@@ -5923,6 +6069,68 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 +}
 +#endif
 \ No newline at end of file
+diff --git a/src/region_map.c b/src/region_map.c
+index d65f99fefa2c3a4bff11a69e674894bfd9a51374..8176f962309136b956c983abca7bccba8bfe36f3 100644
+--- a/src/region_map.c
++++ b/src/region_map.c
+@@ -4034,3 +4034,57 @@ static void SetFlyWarpDestination(u16 mapsec)
+     }
+     ReturnToFieldFromFlyMapSelect();
+ }
++
++#ifdef PLATFORM_3DS
++// The bottom screen's map (3ds_frlg_bottom.c): the art of the player's region
++// and the cell the player is in, worked out as the map itself does it.
++static struct RegionMap sCtrRegionMap;
++static struct MapCursor sCtrMapCursor;
++
++u8 CtrRegionMap_Locate(s16 *x, s16 *y)
++{
++    struct RegionMap *savedMap = sRegionMap;
++    struct MapCursor *savedCursor = sMapCursor;
++    u8 region = REGIONMAP_KANTO, i, j = REGIONMAP_KANTO;
++
++    if (gMapHeader.regionMapSectionId >= SEVII_MAPSEC_START)
++    {
++        while (region == REGIONMAP_KANTO && j < REGIONMAP_COUNT - 1)
++        {
++            for (i = 0; sSeviiMapsecs[j][i] != MAPSEC_NONE; i++)
++            {
++                if (gMapHeader.regionMapSectionId == sSeviiMapsecs[j][i])
++                {
++                    region = j + 1;
++                    break;
++                }
++            }
++            j++;
++        }
++    }
++    sCtrRegionMap.selectedRegion = sCtrRegionMap.playersRegion = region;
++    sRegionMap = &sCtrRegionMap;
++    sMapCursor = &sCtrMapCursor;
++    GetPlayerPositionOnRegionMap_HandleOverrides();
++    *x = sMapCursor->x;
++    *y = sMapCursor->y;
++    sRegionMap = savedMap;
++    sMapCursor = savedCursor;
++    return region;
++}
++
++// The LZ77 art: the tiles, the region's 30x20 tilemap, the palette (its
++// colour count in *colours) and the player's 16x16 icon and its palette.
++void CtrRegionMap_Art(u8 region, const u32 **tiles, const u32 **tilemap, const u16 **pal, u16 *colours,
++                      const u32 **icon, const u16 **iconPal)
++{
++    static const u32 *const sTilemaps[] = {sKanto_Tilemap, sSevii123_Tilemap, sSevii45_Tilemap, sSevii67_Tilemap};
++
++    *tiles = sRegionMap_Gfx;
++    *tilemap = sTilemaps[region < NELEMS(sTilemaps) ? region : 0];
++    *pal = sRegionMap_Pal;
++    *colours = NELEMS(sRegionMap_Pal);
++    *icon = gSaveBlock2Ptr->playerGender == FEMALE ? sPlayerIcon_Leaf : sPlayerIcon_Red;
++    *iconPal = gSaveBlock2Ptr->playerGender == FEMALE ? sPlayerIcon_LeafPal : sPlayerIcon_RedPal;
++}
++#endif
 diff --git a/src/start_menu.c b/src/start_menu.c
 index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f3ad50e06 100644
 --- a/src/start_menu.c
