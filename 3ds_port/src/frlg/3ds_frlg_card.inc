@@ -12,6 +12,9 @@
  * CtrCatch_Caught), "Gotcha!" and the Pokémon drop in over the battle, on
  * rays of light with stars twinkling over them, through the fanfare and
  * until the message under it is moved on.
+ *
+ * The party: the Pokémon picked on the bottom screen (3ds_frlg_party.inc).
+ * The bag: the item picked in the touch bag (3ds_frlg_bag.inc).
  */
 
 #define TOPCARD_W CTR_TOP_CARD_W
@@ -21,7 +24,10 @@
 #define GOTCHA_MIN 150
 #define GOTCHA_MAX 1200
 
-enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA };
+enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG };
+
+static bool8 PartyCardFrame(void); /* 3ds_frlg_party.inc */
+static bool8 BagCardFrame(void);   /* 3ds_frlg_bag.inc */
 
 static u16 sCardCanvas[TOPCARD_W * TOPCARD_H] __attribute__((aligned(32)));
 static u16 sCardPic[CTR_DEX_TOP_DIM * CTR_DEX_TOP_DIM];
@@ -290,6 +296,8 @@ static void CardFrame(void)
         }
     }
     sGotchaFrames = 0;
+    if (PartyCardFrame() || BagCardFrame())
+        return;
     if (sCardKind != CARD_NONE)
     {
         CtrTopCard_Hide();

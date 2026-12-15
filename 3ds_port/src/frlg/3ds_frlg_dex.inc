@@ -134,6 +134,7 @@ static u16 DexPicked(void)
 
 static void OpenDex(void)
 {
+    sShowBag = FALSE;
     sShowDex = TRUE;
     sDexFresh = TRUE;
     sShowMap = FALSE;
@@ -846,5 +847,5 @@ bool8 CtrBottom_HoldsKeys(void)
 {
     if (sDexHoldKeys && !(CtrInput_Get()->held & CTR_KEY_GAME))
         sDexHoldKeys = FALSE;
-    return sShowDex || sShowOptions || sDexHoldKeys;
+    return sShowDex || sShowOptions || sShowBag || sPartyShown || sDexHoldKeys;
 }

@@ -386,6 +386,19 @@ index 77155b09014aa854fcf87260e6ad2969e222da53..24e6787e8aef197f456c4a7c370dd0a2
 +#endif /* PORT_BRIDGE */
 +
  #endif // GUARD_GLOBAL_H
+diff --git a/include/item_menu.h b/include/item_menu.h
+index 1a8e4c5673b85c9f138f741ec2d9aced1e38871e..a46407b532755e1c45ecc5943f4412cee3184f1b 100644
+--- a/include/item_menu.h
++++ b/include/item_menu.h
+@@ -41,4 +41,8 @@ void PocketCalculateInitialCursorPosAndItemsAbove(u8 pocketId);
+ void GoToBagMenu(u8 menuType, u8 pocket, MainCallback callback);
+ bool8 UseRegisteredKeyItemOnField(void);
+ 
++#ifdef PLATFORM_3DS
++void CtrBagMenu_Prepare(u8 pocket, u16 index, u8 action);
++#endif
++
+ #endif //GUARD_ITEM_MENU_H
 diff --git a/include/naming_screen.h b/include/naming_screen.h
 index b03c6cebfa1f6f7f3664751f46e77cb9a287babb..c3001218ef8d5c8aaa070b75e05fdf029855d11e 100644
 --- a/include/naming_screen.h
@@ -407,7 +420,7 @@ index b03c6cebfa1f6f7f3664751f46e77cb9a287babb..c3001218ef8d5c8aaa070b75e05fdf02
 +
  #endif // GUARD_NAMING_SCREEN_H
 diff --git a/include/party_menu.h b/include/party_menu.h
-index 97379910fab331543138558150d88fd9e9ea6a19..8370628fd41105954a70688c93a47cc6d5a6a833 100644
+index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab10aab652 100644
 --- a/include/party_menu.h
 +++ b/include/party_menu.h
 @@ -55,6 +55,11 @@ void ItemUseCB_MedicineStep(u8 taskId, TaskFunc func);
@@ -422,12 +435,22 @@ index 97379910fab331543138558150d88fd9e9ea6a19..8370628fd41105954a70688c93a47cc6
  bool8 IsMoveHm(u16 move);
  bool8 MonKnowsMove(struct Pokemon *mon, u16 move);
  void ItemUseCB_TMHM(u8 taskId, TaskFunc func);
+@@ -63,6 +68,9 @@ void ItemUseCB_SacredAsh(u8 taskId, TaskFunc func);
+ void ItemUseCB_EvolutionStone(u8 taskId, TaskFunc func);
+ u8 GetItemEffectType(u16 item);
+ void CB2_PartyMenuFromStartMenu(void);
++#ifdef PLATFORM_3DS
++void CtrPartyMenu_FromStartMenuAt(u8 slot);
++#endif
+ void CB2_ChooseMonToGiveItem(void);
+ void ChooseMonToGiveMailFromMailbox(void);
+ void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a64fc926cdf6b6a5ff15e14251f46c197b047965
+index 0000000000000000000000000000000000000000..8a9e15761deac7578c52d674130c936af8cdc631
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,28 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -451,6 +474,8 @@ index 0000000000000000000000000000000000000000..a64fc926cdf6b6a5ff15e14251f46c19
 +void CtrCatch_Caught(u16 species, bool8 shiny);
 +// The naming screen's subject, for its card on the top screen.
 +bool8 CtrNaming_Subject(u8 *templateNum, u16 *species, u32 *personality, u8 *gender);
++u8 CtrStartMenu_TakeReturned(void);
++bool8 CtrBag_TakePending(u8 *pocket, u16 *index, u8 *action);
 +#endif
 +
 +#endif
@@ -2030,6 +2055,139 @@ index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f
                  }
              }
              else
+diff --git a/src/item_menu.c b/src/item_menu.c
+index 8f52ead00ec1e34df74dadb71aa23439d507b073..f3149e52f8aecbce4140e47702ca79cbe7d99f98 100644
+--- a/src/item_menu.c
++++ b/src/item_menu.c
+@@ -304,6 +304,65 @@ static const u8 sBlit_SelectButton[] = INCBIN_U8("graphics/interface/select_butt
+ #define tSwitchCounter data[12]
+ #define tSwitchState   data[13]
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen's bag (3ds_frlg_bag.inc): an item picked there, and
++// what to do with it once this bag is up (CTR_BAG_*): its entry in the
++// item's menu is chosen as if by hand.
++enum { CTR_BAG_USE, CTR_BAG_GIVE, CTR_BAG_TOSS, CTR_BAG_SHOW, CTR_BAG_NONE = 0xFF };
++static u8 sCtrBagAction = CTR_BAG_NONE, sCtrBagRun = CTR_BAG_NONE;
++static u8 sCtrBagPocket;
++static u16 sCtrBagIndex;
++
++void CtrBagMenu_Prepare(u8 pocket, u16 index, u8 action)
++{
++    sCtrBagAction = action;
++    sCtrBagPocket = pocket;
++    sCtrBagIndex = index;
++    gBagMenuState.pocket = pocket;
++}
++
++// After the bag has counted its items: the cursor on the one picked.
++static void CtrBagMenu_PlaceCursor(void)
++{
++    u8 p = sCtrBagPocket, max, n;
++
++    if (sCtrBagAction == CTR_BAG_NONE || gBagMenuState.pocket != p)
++        return;
++    max = sBagMenuDisplay->maxShowed[p];
++    n = sBagMenuDisplay->nItems[p] + 1;
++    if (sCtrBagIndex >= n - 1)
++    {
++        sCtrBagAction = CTR_BAG_NONE;
++        return;
++    }
++    {
++        int top = sCtrBagIndex - max / 2;
++
++        if (top > n - max)
++            top = n - max;
++        if (top < 0)
++            top = 0;
++        gBagMenuState.cursorPos[p] = top;
++        gBagMenuState.itemsAbove[p] = sCtrBagIndex - top;
++    }
++}
++
++static bool8 CtrBagMenu_Matches(u8 menuAction, u8 action)
++{
++    switch (action)
++    {
++    case CTR_BAG_USE:
++        return menuAction == ITEMMENUACTION_USE || menuAction == ITEMMENUACTION_CHECK
++            || menuAction == ITEMMENUACTION_OPEN || menuAction == ITEMMENUACTION_WALK;
++    case CTR_BAG_GIVE:
++        return menuAction == ITEMMENUACTION_GIVE;
++    case CTR_BAG_TOSS:
++        return menuAction == ITEMMENUACTION_TOSS;
++    }
++    return FALSE;
++}
++#endif
++
+ void GoToBagMenu(u8 location, u8 pocket, MainCallback bagCallback)
+ {
+     u8 i;
+@@ -444,6 +503,9 @@ static bool8 LoadBagMenuGraphics(void)
+         All_CalculateNItemsAndMaxShowed();
+         CalculateInitialCursorPosAndItemsAbove();
+         UpdatePocketScrollPositions();
++#ifdef PLATFORM_3DS
++        CtrBagMenu_PlaceCursor();
++#endif
+         gMain.state++;
+         break;
+     case 11:
+@@ -1047,6 +1109,28 @@ static void Task_BagMenu_HandleInput(u8 taskId)
+         return;
+     if (IsActiveOverworldLinkBusy() == TRUE)
+         return;
++#ifdef PLATFORM_3DS
++    if (sCtrBagAction != CTR_BAG_NONE)
++    {
++        u8 action = sCtrBagAction;
++
++        sCtrBagAction = CTR_BAG_NONE;
++        ListMenuGetScrollAndRow(data[0], &cursorPos, &itemsAbove);
++        if (action != CTR_BAG_SHOW && gBagMenuState.location == ITEMMENULOCATION_FIELD
++            && cursorPos + itemsAbove < sBagMenuDisplay->nItems[gBagMenuState.pocket])
++        {
++            input = cursorPos + itemsAbove;
++            BagDestroyPocketScrollArrowPair();
++            bag_menu_print_cursor_(data[0], 2);
++            data[1] = input;
++            data[2] = BagGetQuantityByPocketPosition(gBagMenuState.pocket + 1, input);
++            gSpecialVar_ItemId = BagGetItemIdByPocketPosition(gBagMenuState.pocket + 1, input);
++            sCtrBagRun = action;
++            gTasks[taskId].func = Task_ItemContextMenuByLocation;
++            return;
++        }
++    }
++#endif
+     switch (ProcessPocketSwitchInput(taskId, gBagMenuState.pocket))
+     {
+     case 1:
+@@ -1446,6 +1530,23 @@ static void Task_FieldItemContextMenuHandleInput(u8 taskId)
+     s8 input;
+     if (IsActiveOverworldLinkBusy() != TRUE)
+     {
++#ifdef PLATFORM_3DS
++        if (sCtrBagRun != CTR_BAG_NONE)
++        {
++            u8 action = sCtrBagRun, i;
++
++            sCtrBagRun = CTR_BAG_NONE;
++            for (i = 0; i < sContextMenuNumItems; i++)
++            {
++                if (CtrBagMenu_Matches(sContextMenuItemsPtr[i], action))
++                {
++                    PlaySE(SE_SELECT);
++                    sItemMenuContextActions[sContextMenuItemsPtr[i]].func.void_u8(taskId);
++                    return;
++                }
++            }
++        }
++#endif
+         input = Menu_ProcessInputNoWrapAround();
+         switch (input)
+         {
 diff --git a/src/librfu_intr.c b/src/librfu_intr.c
 index e97072a8575baff21567fb8fbcc5a867b9abb1f5..56bc33285bf2e9ef2eda33acbf707283aae5b60a 100644
 --- a/src/librfu_intr.c
@@ -2982,7 +3140,7 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbd
  {
      if (gMain.callback2 == CB2_Overworld)
 diff --git a/src/party_menu.c b/src/party_menu.c
-index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ece82cfc30 100644
+index 7f3a881e6c56773aee03da475c9a1adc50530223..e4283341d878defb9c87aa2e4b0d57b39a629951 100644
 --- a/src/party_menu.c
 +++ b/src/party_menu.c
 @@ -2960,6 +2960,59 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
@@ -3065,6 +3223,22 @@ index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ec
      if (GetMonData(&mons[1], MON_DATA_SPECIES) != SPECIES_NONE)
          AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_SWITCH);
      if (ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM)))
+@@ -5430,6 +5496,15 @@ void CB2_PartyMenuFromStartMenu(void)
+     InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_CHOOSE_MON, FALSE, PARTY_MSG_CHOOSE_MON, Task_HandleChooseMonInput, CB2_ReturnToFieldWithOpenMenu);
+ }
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen's party: the menu, its cursor on the Pokémon picked there.
++void CtrPartyMenu_FromStartMenuAt(u8 slot)
++{
++    gPartyMenu.slotId = slot;
++    InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_CHOOSE_MON, TRUE, PARTY_MSG_CHOOSE_MON, Task_HandleChooseMonInput, CB2_ReturnToFieldWithOpenMenu);
++}
++#endif
++
+ // Giving an item by selecting Give from the bag menu
+ // As opposted to by selecting Give in the party menu, which is handled by CursorCB_Give
+ void CB2_ChooseMonToGiveItem(void)
 diff --git a/src/platform/bios.c b/src/platform/bios.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..33a1f871ff76026f185eddea1a38c46e6fbf7c12
@@ -7928,10 +8102,23 @@ index d0198d53004775c8664dcccf57833e178833776e..bb4114111d1208c6000970120e26292d
      FreeSpritePalette(sprite);
      FreeSpriteOamMatrix(sprite);
 diff --git a/src/start_menu.c b/src/start_menu.c
-index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f3ad50e06 100644
+index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..0b4008f5bba4172bdffe204354917580a8a2e397 100644
 --- a/src/start_menu.c
 +++ b/src/start_menu.c
-@@ -192,6 +192,12 @@ static void SetHasPokedexAndPokemon(void)
+@@ -37,6 +37,12 @@
+ #include "constants/songs.h"
+ #include "constants/field_weather.h"
+ #include "sloopsvc.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
++#ifdef PLATFORM_3DS
++#include "pokemon_summary_screen.h"
++#endif
+ 
+ enum StartMenuOption
+ {
+@@ -192,6 +198,23 @@ static void SetHasPokedexAndPokemon(void)
      FlagSet(FLAG_SYS_POKEMON_GET);
  }
  
@@ -7939,12 +8126,23 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +// Opened from the bottom screen's buttons rather than the menu: going back
 +// returns to the field instead of to the menu.
 +static EWRAM_DATA bool8 sCtrDirect = FALSE;
++// The direct entry opened last, and the one that has just come back to the
++// field (CtrStartMenu_TakeReturned), 0xFF for none.
++static u8 sCtrOpened = 0xFF, sCtrReturned = 0xFF;
++
++u8 CtrStartMenu_TakeReturned(void)
++{
++    u8 action = sCtrReturned;
++
++    sCtrReturned = 0xFF;
++    return action;
++}
 +#endif
 +
  static void SetUpStartMenu(void)
  {
      sNumStartMenuItems = 0;
-@@ -368,11 +374,38 @@ static bool8 FieldCB2_DrawStartMenu(void)
+@@ -368,11 +391,39 @@ static bool8 FieldCB2_DrawStartMenu(void)
      return TRUE;
  }
  
@@ -7977,13 +8175,14 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +    if (sCtrDirect)
 +    {
 +        sCtrDirect = FALSE;
++        sCtrReturned = sCtrOpened;
 +        gFieldCallback2 = FieldCB2_CtrReturnToField;
 +    }
 +#endif
  }
  
  void Task_StartMenuHandleInput(u8 taskId)
-@@ -393,6 +426,50 @@ void Task_StartMenuHandleInput(u8 taskId)
+@@ -393,6 +444,100 @@ void Task_StartMenuHandleInput(u8 taskId)
      }
  }
  
@@ -8003,12 +8202,62 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +    return FALSE;
 +}
 +
++// The bottom screen's party: one of its Pokémon's summary, or the party
++// menu with the cursor on it (CTR_START_SUMMARY / CTR_START_PARTY | slot).
++static u8 sCtrSlot;
++
++static bool8 CtrStartMenu_SummaryCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        ShowPokemonSummaryScreen(gPlayerParty, sCtrSlot, gPlayerPartyCount - 1, CB2_ReturnToFieldWithOpenMenu, PSS_MODE_NORMAL);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static bool8 CtrStartMenu_PartyCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        CtrPartyMenu_FromStartMenuAt(sCtrSlot);
++        return TRUE;
++    }
++    return FALSE;
++}
++
 +// Runs a START menu entry as if chosen from the menu, without showing it.
 +// Called where the field would open the menu (field_control_avatar.c).
 +bool8 CtrStartMenu_Open(u8 action)
 +{
 +    u8 i, taskId;
++    bool8 (*func)(void) = NULL;
 +
++    sCtrOpened = action;
++    if (action == 0x30) // the bottom screen's bag: the item picked there, and what to do with it
++    {
++        u8 pocket, what;
++        u16 index;
++
++        if (!CtrStartMenu_Has(STARTMENU_BAG) || !CtrBag_TakePending(&pocket, &index, &what))
++            return FALSE;
++        CtrBagMenu_Prepare(pocket, index, what);
++        action = STARTMENU_BAG;
++    }
++    else if (action >= 0x10 && action < 0x30)
++    {
++        sCtrSlot = action & 0x0F;
++        if (sCtrSlot >= gPlayerPartyCount)
++            return FALSE;
++        func = (action & 0xF0) == 0x10 ? CtrStartMenu_SummaryCallback : CtrStartMenu_PartyCallback;
++        action = STARTMENU_POKEMON;
++    }
 +    if (action >= MAX_STARTMENU_ITEMS || !CtrStartMenu_Has(action))
 +        return FALSE;
 +    for (i = 0; sStartMenuOrder[i] != action; i++)
@@ -8023,7 +8272,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +    LockPlayerFieldControls();
 +    PlaySE(SE_SELECT);
 +    sCtrDirect = TRUE;
-+    sStartMenuCallback = sStartMenuActionTable[action].func.u8_void;
++    sStartMenuCallback = func != NULL ? func : sStartMenuActionTable[action].func.u8_void;
 +    StartMenu_FadeScreenIfLeavingOverworld();
 +    taskId = CreateTask(Task_StartMenuHandleInput, 80);
 +    gTasks[taskId].data[0] = 1; // the callback is set: skip setting the menu's input one
@@ -8034,7 +8283,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
  void ShowStartMenu(void)
  {
      if (!IsUpdateLinkStateCBActive())
-@@ -401,6 +478,9 @@ void ShowStartMenu(void)
+@@ -401,6 +546,9 @@ void ShowStartMenu(void)
          HandleEnforcedLookDirectionOnPlayerStopMoving();
          StopPlayerAvatar();
      }
@@ -8044,7 +8293,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
      OpenStartMenuWithFollowupFunc(Task_StartMenuHandleInput);
      LockPlayerFieldControls();
  }
-@@ -587,6 +667,17 @@ static bool8 StartCB_Save2(void)
+@@ -587,6 +735,17 @@ static bool8 StartCB_Save2(void)
          RestoreHelpContext();
          return TRUE;
      case SAVECB_RETURN_CANCEL:

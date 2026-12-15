@@ -40,7 +40,9 @@ saving, input) it reuses for Kanto.
 | | |
 | :--- | :--- |
 | **Native 3DS homebrew** | The decompiled game compiled for the ARM11, with libctru, Citro2D and Citro3D. The field fills the whole top screen at its real size, 25×15 tiles instead of 15×10; other screens are the GBA picture scaled up. |
-| **Touch panel in place of the START menu** | The bottom screen shows the place name, play time and money, your party (icon, level, HP and status), and buttons for POKéDEX, MAP, BAG, your trainer card, SAVE and OPTION. Tap the party to open it. Buttons are greyed out when the menu could not be opened. |
+| **Touch panel in place of the START menu** | The bottom screen shows the place name, play time and money, your party (icon, level, HP and status), and buttons for POKéDEX, MAP, BAG, your trainer card, SAVE and OPTION. Buttons are greyed out when the menu could not be opened. |
+| **Touch party** | Tap a Pokémon to pick it: the top screen shows it at large with its types, HP, stats, nature, ability, held item and moves. Drag a card onto another to swap them, or use SWITCH; SUMMARY and PARTY open the game's own screens on it. |
+| **Touch bag** | BAG opens your pockets on the touch screen: items with their icons and counts in a list you drag or flick, and the item at large on the top screen with what it does. USE, GIVE and TOSS go straight to the game's own action for that item; SELECT registers a key item. |
 | **Typing on the touch screen** | Whenever the game asks for a name, the touch screen shows a keyboard: letters, a case key, digits and symbols, SPACE, DEL and OK. |
 | **Dialogue on the touch screen** | When someone talks, the text is shown on the bottom screen instead of the top one. Tap it, or press A or B, to print the whole page at once; tap a printed page to go on. SKIP runs through the whole conversation, stopping at any question. |
 | **Touch options** | OPTION shows the game's options as rows you tap, and the port's own: EXP SHARE (everyone who fought gets all the EXP, the rest of the party half), AUTO-RUN, FAST BATTLES and a switch for the wide field. |

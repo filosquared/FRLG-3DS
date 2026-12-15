@@ -38,6 +38,14 @@ controles) ele reutiliza para Kanto.
   tela de baixo em vez da de cima. Toque nele, ou aperte A ou B, para mostrar
   a página inteira de uma vez; toque numa página pronta para continuar. SKIP
   passa a conversa inteira, parando em qualquer pergunta.
+- **Equipe de toque**: toque num Pokémon para escolhê-lo: a tela de cima o
+  mostra grande, com tipos, HP, atributos, natureza, habilidade, item e
+  golpes. Arraste um cartão sobre outro para trocá-los de lugar, ou use
+  SWITCH; SUMMARY e PARTY abrem as telas do próprio jogo nele.
+- **Mochila de toque**: BAG mostra os bolsos na tela de toque, com ícones e
+  quantidades numa lista que você arrasta, e o item grande na tela de cima
+  com o que ele faz. USE, GIVE e TOSS vão direto à ação do jogo para aquele
+  item; SELECT registra um item-chave.
 - **Opções de toque**: OPTION mostra as opções do jogo em linhas que você
   toca, e as do port: EXP SHARE (quem lutou ganha toda a EXP, o resto da
   equipe metade), AUTO-RUN, FAST BATTLES e um botão para o campo largo.

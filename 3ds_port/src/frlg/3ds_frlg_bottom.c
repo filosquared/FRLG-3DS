@@ -61,6 +61,11 @@
 #include "3ds_dex_top.h"
 #include "constants/trainers.h"
 #include "constants/songs.h"
+#include "item.h"
+#include "constants/items.h"
+#include "item_menu_icons.h"
+#include "decompress.h"
+#include "pokemon_summary_screen.h"
 
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
@@ -95,6 +100,7 @@ enum
     SCREEN_KEYBOARD, /* the naming screen: a keyboard to type with */
     SCREEN_DEX,     /* the touch Pokédex (3ds_frlg_dex.inc) */
     SCREEN_OPTIONS, /* the touch OPTIONS page (3ds_frlg_options.inc) */
+    SCREEN_BAG,     /* the touch bag (3ds_frlg_bag.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -728,6 +734,19 @@ typedef struct
     /* SCREEN_OPTIONS */
     u8 optTab, optCursor, optPressed;
     u8 optValues[12];
+    /* SCREEN_FIELD: the party (3ds_frlg_party.inc) */
+    s8 partyPick;     /* the Pokémon picked, or -1: the party's buttons show */
+    bool8 partySwap;  /* SWITCH waits for the other card */
+    s8 partyOver;     /* the card a dragged one would swap with, or -1 */
+    s8 dragFrom;      /* the card dragged, or -1 */
+    s8 cardDown;      /* the card under the finger, or -1 */
+    u8 partyPressed;  /* PB_* under the finger, or NO_ACTION */
+    /* SCREEN_BAG */
+    u8 bagPocket, bagPressed;
+    u16 bagCount, bagCursor;
+    s32 bagScroll;
+    s16 bagRowDown;
+    u32 bagHash;
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -751,6 +770,21 @@ static void DrawDex(const View *v);
 static bool8 sShowOptions;
 static void ReadOptions(View *v);
 static void DrawOptions(const View *v);
+/* The party (3ds_frlg_party.inc). */
+enum { CARD_LOOK_NORMAL, CARD_LOOK_PRESSED, CARD_LOOK_PICKED, CARD_LOOK_SWAP, CARD_LOOK_TARGET };
+enum { PB_SUMMARY, PB_SWITCH, PB_PARTY, PB_PREV, PB_NEXT, PB_DONE, PB_COUNT };
+static s8 sPartyPick = -1;  /* the Pokémon picked, or -1 */
+static bool8 sPartySwap;    /* SWITCH: the next card tapped swaps with it */
+static bool8 sPartyShown;   /* the party's buttons are up (the game's keys held) */
+static void ReadPartyPick(View *v);
+static u8 CardLook(const View *v, int i);
+static void DrawPartyButton(u8 b, const View *v);
+static void Request(u8 action);
+/* The touch bag (3ds_frlg_bag.inc). */
+static bool8 sShowBag;
+static void ReadBag(View *v);
+static void DrawBag(const View *v);
+static void BagResume(bool8 free);
 /* The map's own state: the region shown and the cell picked, set to the
  * player's when it opens (sMapFresh). */
 static bool8 sMapFresh;
@@ -1230,6 +1264,9 @@ static void ReadView(View *v)
 {
     memset(v, 0, sizeof(*v));
     v->pressed = NO_ACTION;
+    v->partyPick = v->partyOver = v->dragFrom = v->cardDown = -1;
+    v->partyPressed = NO_ACTION;
+    sPartyShown = FALSE;
     if (ReadKeyboard(v))
         return;
     /* Oak's speech, before the game is under way: only its messages. */
@@ -1272,6 +1309,8 @@ static void ReadView(View *v)
         v->hours = v->minutes = 0;
         v->money = 0;
         v->enabled = 0;
+        sPartyPick = -1;
+        sPartySwap = FALSE;
         u8 menu = CtrBattle_Menu();
 
         v->screen = menu == 2 ? SCREEN_MOVES : SCREEN_ACTIONS;
@@ -1317,6 +1356,14 @@ static void ReadView(View *v)
         sShowDex = FALSE;
     if (sShowOptions && (!FieldIsFree() || v->talking))
         sShowOptions = FALSE;
+    if (sShowBag && (!FieldIsFree() || v->talking))
+        sShowBag = FALSE;
+    BagResume(FieldIsFree() && !v->talking);
+    if (sShowBag)
+    {
+        ReadBag(v);
+        return;
+    }
     if (sShowOptions)
     {
         ReadOptions(v);
@@ -1354,6 +1401,8 @@ static void ReadView(View *v)
         v->enabled = 0;
         v->partyOn = FALSE;
     }
+    if (v->screen == SCREEN_FIELD)
+        ReadPartyPick(v);
 }
 
 /* ── Layout ────────────────────────────────────────────────────────────── */
@@ -1375,11 +1424,6 @@ static u8 ButtonAt(int x, int y)
         if (x >= BUTTON_X(a) && x < BUTTON_X(a) + BUTTON_W && y >= BUTTON_Y(a) && y < BUTTON_Y(a) + BUTTON_H)
             return a;
     return NO_ACTION;
-}
-
-static bool8 CardsAt(int x, int y)
-{
-    return x >= CARD_X(0) && x < CARD_X(1) + CARD_W && y >= CARD_Y(0) && y < CARDS_BOTTOM;
 }
 
 static bool8 Inside(int x, int y, int rx, int ry, int rw, int rh)
@@ -1571,7 +1615,7 @@ static void DrawCardIcon(int i, const MonView *m, u8 frame)
     DrawIcon(m, x + 3, y + 2, m->isEgg || m->hp == 0 ? 0 : frame);
 }
 
-static void DrawCard(int i, const MonView *m, u8 frame, bool8 pressed)
+static void DrawCard(int i, const MonView *m, u8 frame, u8 look)
 {
     int x = CARD_X(i), y = CARD_Y(i);
     u8 buf[16];
@@ -1583,7 +1627,13 @@ static void DrawCard(int i, const MonView *m, u8 frame, bool8 pressed)
         FlatBox(x + 2, y + 2, CARD_W - 4, CARD_H - 4, 5, C_BATTLE_EMPTY, 9);
         return;
     }
-    if (pressed)
+    if (look == CARD_LOOK_PICKED)
+        top = C565(0xFF, 0xF8, 0xD8), bottom = C565(0xF8, 0xCC, 0x58);
+    else if (look == CARD_LOOK_SWAP)
+        top = C565(0xFF, 0xE8, 0xB8), bottom = C565(0xF0, 0x98, 0x38);
+    else if (look == CARD_LOOK_TARGET)
+        top = C565(0xE0, 0xFF, 0xE0), bottom = C565(0x88, 0xD8, 0x90);
+    else if (look == CARD_LOOK_PRESSED)
         top = C565(0xD8, 0xF0, 0xFF), bottom = C565(0x90, 0xC8, 0xF0);
     else if (!m->isEgg && m->hp == 0)
         top = C565(0xFF, 0xE8, 0xE4), bottom = C565(0xE8, 0xB0, 0xA8);
@@ -2552,6 +2602,11 @@ static void Draw(const View *v)
         DrawOptions(v);
         return;
     }
+    if (v->screen == SCREEN_BAG)
+    {
+        DrawBag(v);
+        return;
+    }
     DrawHeader(v);
     if (v->screen == SCREEN_MAP)
     {
@@ -2559,11 +2614,13 @@ static void Draw(const View *v)
         return;
     }
     for (int i = 0; i < PARTY_SIZE; ++i)
-        DrawCard(i, &v->party[i], v->iconFrame, v->cardsPressed && v->party[i].species != SPECIES_NONE);
-    {
+        DrawCard(i, &v->party[i], v->iconFrame, CardLook(v, i));
+    if (v->partyPick >= 0)
+        for (int b = 0; b < PB_COUNT; ++b)
+            DrawPartyButton(b, v);
+    else
         for (int a = 0; a < ACT_COUNT; ++a)
             DrawButton(a, v);
-    }
 }
 
 /* ── The top screen's battle bands ── */
@@ -2760,6 +2817,8 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_dex.inc"
 #include "3ds_frlg_options.inc"
 #include "3ds_frlg_card.inc"
+#include "3ds_frlg_party.inc"
+#include "3ds_frlg_bag.inc"
 
 /* ── Touch ─────────────────────────────────────────────────────────────── */
 
@@ -2800,6 +2859,8 @@ static void Released(const View *v, int x, int y)
                 sPressA = TRUE;
             break;
         }
+        if (PartyReleased(v, x, y))
+            break;
         hit = ButtonAt(x, y);
         if (hit == ACT_POKEMON && ((v->enabled >> hit) & 1))
             OpenMap();
@@ -2807,10 +2868,10 @@ static void Released(const View *v, int x, int y)
             OpenDex();
         else if (hit == ACT_OPTION && ((v->enabled >> hit) & 1))
             OpenOptions();
+        else if (hit == ACT_BAG && ((v->enabled >> hit) & 1))
+            OpenBag();
         else if (hit != NO_ACTION && ((v->enabled >> hit) & 1))
             Request(hit);
-        else if (CardsAt(x, y) && v->partyOn && gPlayerPartyCount)
-            Request(ACT_POKEMON);
         else if (HeaderAt(x, y))
             OpenMap();
         break;
@@ -2873,6 +2934,12 @@ static void HandleTouch(View *v)
         DexTouch(v, input);
         return;
     }
+    if (v->screen == SCREEN_BAG)
+    {
+        sTouching = FALSE;
+        BagTouch(v, input);
+        return;
+    }
     if (v->screen == SCREEN_OPTIONS)
     {
         sTouching = FALSE;
@@ -2882,7 +2949,11 @@ static void HandleTouch(View *v)
     if (input->touchActive)
     {
         if (!sTouching)
+        {
             sTouchForMessage = v->talking || sFrame - sTalkEndFrame < TALK_GRACE_FRAMES;
+            sTouchStartX = input->touchX;
+            sTouchStartY = input->touchY;
+        }
         sTouching = TRUE;
         sTouchX = input->touchX;
         sTouchY = input->touchY;
@@ -2903,7 +2974,7 @@ static void HandleTouch(View *v)
             if (v->talking || sTouchForMessage)
                 break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
-            v->cardsPressed = CardsAt(sTouchX, sTouchY) && v->partyOn;
+            PartyTouching(v, sTouchX, sTouchY);
             break;
         case SCREEN_MAP:
             /* The finger picks the cell under it, and drags the pick along. */
@@ -2927,7 +2998,7 @@ static void HandleTouch(View *v)
     }
     if (sRequest == ACT_POKEMON)
         v->cardsPressed = v->screen == SCREEN_FIELD; /* the cards asked for the party */
-    else if (sRequest != NO_ACTION)
+    else if (sRequest < ACT_COUNT)
     {
         v->pressed = sRequest;
         /* Hold it lit until the field takes it. */
@@ -3009,7 +3080,13 @@ static bool8 RedrawParts(void)
         same.pressed = a->pressed;
         same.cardsPressed = a->cardsPressed;
         same.iconFrame = a->iconFrame;
-        if (memcmp(&same, a, sizeof(same)) != 0)
+        same.partyPick = a->partyPick;
+        same.partySwap = a->partySwap;
+        same.partyOver = a->partyOver;
+        same.dragFrom = a->dragFrom;
+        same.cardDown = a->cardDown;
+        same.partyPressed = a->partyPressed;
+        if (memcmp(&same, a, sizeof(same)) != 0 || (a->partyPick >= 0) != (b->partyPick >= 0))
             return FALSE;
         if (a->mapSec != b->mapSec || a->hours != b->hours || a->minutes != b->minutes || a->money != b->money)
         {
@@ -3018,8 +3095,7 @@ static bool8 RedrawParts(void)
         }
         for (int i = 0; i < PARTY_SIZE; ++i)
         {
-            bool8 was = a->cardsPressed && a->party[i].species != SPECIES_NONE;
-            bool8 is = b->cardsPressed && b->party[i].species != SPECIES_NONE;
+            u8 was = CardLook(a, i), is = CardLook(b, i);
 
             if (memcmp(&a->party[i], &b->party[i], sizeof(MonView)) != 0 || was != is)
             {
@@ -3031,6 +3107,16 @@ static bool8 RedrawParts(void)
                 DrawCardIcon(i, &b->party[i], b->iconFrame);
                 Dirty(CARD_X(i) + 3, CARD_Y(i) + 2, ICON_UNDER, ICON_UNDER);
             }
+        }
+        if (b->partyPick >= 0)
+        {
+            for (int pb = 0; pb < PB_COUNT; ++pb)
+                if ((a->partyPressed == pb) != (b->partyPressed == pb) || (pb == PB_SWITCH && a->partySwap != b->partySwap))
+                {
+                    Restore(BUTTON_RECT(pb));
+                    DrawPartyButton(pb, b);
+                }
+            break;
         }
         for (int act = 0; act < ACT_COUNT; ++act)
         {
@@ -3084,6 +3170,10 @@ static bool8 RedrawParts(void)
         break;
     case SCREEN_DEX:
         if (!RedrawDex(a, b))
+            return FALSE;
+        break;
+    case SCREEN_BAG:
+        if (!RedrawBag(a, b))
             return FALSE;
         break;
     case SCREEN_OPTIONS:
@@ -3223,6 +3313,10 @@ void CtrBottom_SoftReset(void)
     sShowMap = FALSE;
     sShowDex = FALSE;
     sShowOptions = FALSE;
+    sShowBag = FALSE;
+    sPartyPick = -1;
+    sPartySwap = FALSE;
+    sPartyShown = FALSE;
     sDexHoldKeys = FALSE;
     sPressA = FALSE;
     sSkipping = sSkipPressed = FALSE;

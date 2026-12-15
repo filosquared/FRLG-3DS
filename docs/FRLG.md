@@ -62,7 +62,8 @@ Launcher; sound needs `SD:/3ds/dspfirm.cdc`. In
 - **`3ds_port/src/frlg/`**: the game loop (`3ds_frlg_game.c`), the platform
   bridge (`3ds_frlg_bridge.c`), the touch panel (`3ds_frlg_bottom.c`), the
   touch Pokédex (`3ds_frlg_dex.inc`, `3ds_frlg_dex_top.c`), the options page
-  (`3ds_frlg_options.inc`), the top screen's cards (`3ds_frlg_card.inc`)
+  (`3ds_frlg_options.inc`), the top screen's cards (`3ds_frlg_card.inc`),
+  the party (`3ds_frlg_party.inc`), the touch bag (`3ds_frlg_bag.inc`)
   and stand-ins for
   the Emerald build's native features that FireRed does not have yet
   (`3ds_frlg_native.c`): voxel world, battle HUD, local wireless, day/night
@@ -123,7 +124,7 @@ it shows a Poké Ball.
 
 - A header with the place name, the play time and the money.
 - The party: each Pokémon's icon, name, level, HP bar and status (a fainted
-  Pokémon's card is tinted). A tap on it opens POKéMON.
+  Pokémon's card is tinted). A tap picks one (see below).
 - The START menu's entries as buttons: POKéDEX, POKéMON, BAG, the player's
   card, SAVE and OPTION.
 
@@ -134,6 +135,49 @@ runs the entry as if it had been chosen from the menu. Coming back from it
 returns to the field rather than to the menu. Buttons the menu wouldn't list
 right now (no Pokédex yet, SAVE in the Safari Zone), and all of them while a
 script runs, are greyed out. START still opens the game's own menu.
+
+### The party
+
+A tap on a Pokémon's card picks it (`3ds_frlg_party.inc`): the card turns
+gold, the START buttons give way to SUMMARY, SWITCH, PARTY, PREV, NEXT and
+DONE, and the top screen shows the Pokémon at large on a card in its type's
+colour: its picture (shiny if it is), name, level, gender and EXP to the next
+level, and on the right its types, nature, HP, stats, moves with their PP
+(each in its type's colour), ability and held item.
+
+- **Changing the order**: drag a card onto another (the one it would land on
+  turns green) and the two swap places; or SWITCH, then tap the other card.
+  The pick follows the Pokémon moved. The swap is of the party's own
+  entries, as the party menu's SWITCH does.
+- **SUMMARY**, or a second tap on the picked card, opens the game's summary
+  screen on it; **PARTY** opens the party menu with its cursor on it (items,
+  moves used in the field). Both come back to the field with the Pokémon
+  still picked. `start_menu.c` takes them as direct entries
+  (`CtrStartMenu_Open` with `0x10` or `0x20` and the slot).
+- **Buttons**: while a Pokémon is picked the game gets no buttons; the
+  +Control Pad moves the pick, A opens the summary, SELECT switches and B or
+  START is done.
+
+### The bag
+
+BAG opens a touch bag in place of the game's (`3ds_frlg_bag.inc`): the
+pockets as tabs along the top (ITEMS, KEY ITEMS, POKé BALLS; the TM Case
+and the Berry Pouch are key items, as in the game), the pocket's items in a
+list with their icons (decoded from the game's own) and how many, dragged or
+flicked like the Pokédex's, and the buttons down the side. The top screen
+shows the item at large, with how many, its description and whether it is
+on SELECT.
+
+- **USE, GIVE, TOSS** are the game's own: `start_menu.c` opens the bag
+  (`0x30`), `item_menu.c`'s `CtrBagMenu_Prepare` puts its cursor on the item
+  and chooses that entry of the item's menu as if by hand, so every item
+  works as it would (a Potion asks which Pokémon, TOSS how many and whether
+  you are sure). Leaving that bag comes back to the touch bag.
+- **SELECT** (in KEY ITEMS) registers the item for the SELECT button, or
+  unsets it, here.
+- **Buttons**: while it is open the game gets none; up and down move the
+  pick, left and right (or L and R) change pockets, A uses, SELECT registers
+  and B or START closes.
 
 ### Dialogue
 

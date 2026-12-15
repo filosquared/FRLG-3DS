@@ -149,6 +149,7 @@ static void OpenOptions(void)
     sOptFresh = TRUE;
     sShowMap = FALSE;
     sShowDex = FALSE;
+    sShowBag = FALSE;
 }
 
 static void CloseOptions(void)

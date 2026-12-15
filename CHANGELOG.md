@@ -2,6 +2,17 @@
 
 ## FRLG 3DS — unreleased
 
+- The party on the touch screen works: tap a Pokémon to pick it and the top
+  screen shows it at large (types, HP, stats, nature, ability, held item,
+  moves with their PP). Drag a card onto another to swap the two, or SWITCH
+  and tap the other; SUMMARY opens the game's summary on it and PARTY the
+  party menu with its cursor there. The +Control Pad, A, SELECT and B work
+  too while a Pokémon is picked.
+- A touch bag: BAG opens the pockets as tabs, the items in a list with
+  their icons and counts that you drag or flick, and the item at large on
+  the top screen with its description. USE, GIVE and TOSS run the game's own
+  action for that item (the bag opens on it with the action chosen), and you
+  come back to the touch bag after; SELECT registers a key item.
 - A touch options page: OPTION opens the game's own options (text speed,
   battle scene, battle style, sound, buttons) as rows of choices you tap,
   and an EXTRAS tab with the port's own: EXP SHARE (the Pokémon that fought
