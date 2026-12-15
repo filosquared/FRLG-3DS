@@ -41,6 +41,7 @@
 #include <stdio.h>
 
 bool8 CtrOverworld_FieldShown(void);
+void CtrFrlgDexTop_Frame(void);
 #include <string.h>
 
 void AgbMain(void);
@@ -350,6 +351,7 @@ void CtrGame_WaitFrame(void)
     /* After input is scanned, before the game reads its keys: a tap becomes
      * a request the field takes when it next reads input. */
     CtrBottom_Frame();
+    CtrFrlgDexTop_Frame();
     /* Every five seconds, the active tasks: when a scene hangs, these say
      * what it waits on (addr2line the addresses against the ELF). */
     if (sFrames % 300 == 0)

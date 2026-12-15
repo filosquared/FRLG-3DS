@@ -186,6 +186,9 @@ void CtrVideo_SetStageZoomed(bool zoomed);
 /* A stage shown 1:1 over the whole view, its tilemaps filled past the GBA
  * screen by the game (FireRed's field); layer 0 stays the GBA picture. */
 void CtrVideo_SetStageWide(bool wide);
+/* The Pokédex device (3ds_dex_top.h) shown on the top screen in place of
+ * the game while CtrDexTop_Active, with no game screen on the bottom. */
+void CtrVideo_SetDexTopAlone(bool alone);
 bool CtrVideo_StageZoomed(void);
 /* A zoomed stage seen down to this row only (160: all of it), filling the
  * screen's width, its bottom at the screen's, its top row drawn on up to the

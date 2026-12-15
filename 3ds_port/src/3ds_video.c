@@ -1380,6 +1380,9 @@ static bool sTransitionRequested, sTransition;
  * picture. Sprites come back from the other side as on the 2D field.
  */
 static bool sStageWideRequested, sStageWide;
+/* The Pokédex device on the top screen without a game screen of its own on
+ * the bottom one (FireRed's touch Pokédex): CtrVideo_SetDexTopAlone. */
+static bool sDexTopAlone;
 /* Composing the transition's own picture: GBA geometry (RenderTransition). */
 static bool sTransitionCompose;
 static const uint16_t (*sLineRegs)[CTR_LINE_REGS];
@@ -12477,7 +12480,7 @@ void CtrVideo_Present(void)
     /* The Pokédex drawn natively down there still has its device up here:
      * the top screen is drawn as with its picture down there (down), the
      * bottom one's picture is not. */
-    bool down = bottom || (wanted && native && CtrDexTop_Active());
+    bool down = bottom || (wanted && native && CtrDexTop_Active()) || (sDexTopAlone && CtrDexTop_Active());
     bool dexUp = down && CtrDexTop_Active();
     sBottomInUse = bottom;
     if (dexUp)
@@ -13222,6 +13225,7 @@ void CtrVideo_SetStage(bool stage) { sStageRequested = stage; }
 void CtrVideo_SetStageFaded(bool faded) { sStageFadedRequested = faded; }
 void CtrVideo_SetStageZoomed(bool zoomed) { sStageZoomedRequested = zoomed; }
 void CtrVideo_SetStageWide(bool wide) { sStageWideRequested = wide; }
+void CtrVideo_SetDexTopAlone(bool alone) { sDexTopAlone = alone; }
 void CtrVideo_SetStageBottom(int rows) { sStageBottom = rows < 16 ? 16 : rows > 160 ? 160 : rows; }
 
 /* Bands over and under a cropped stage: canvas is width x (2 * bandH), its

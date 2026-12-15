@@ -754,6 +754,29 @@ index 896c6411ac00b7c0cb8cd447813624b6ea70de00..eabb922a6a1632f1f57352303ebfeca9
          animBattlers[0] = gBattleAnimAttacker;
          break;
      case 3:
+diff --git a/src/battle_bg.c b/src/battle_bg.c
+index 3bcc500805622febd3892580da14f65ea2746a6f..2230a51c1f67104e5a409e398e0ba263ef30feee 100644
+--- a/src/battle_bg.c
++++ b/src/battle_bg.c
+@@ -641,6 +641,18 @@ static u8 GetBattleTerrainByMapScene(u8 mapBattleScene)
+     return BATTLE_TERRAIN_PLAIN;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The touch Pokédex's device shows a Pokémon over the terrain it is met on.
++void CtrBattleBg_Terrain(u8 terrain, const u32 **tiles, const u32 **tilemap, const u32 **palette)
++{
++    if (terrain > BATTLE_TERRAIN_BUILDING)
++        terrain = BATTLE_TERRAIN_GRASS;
++    *tiles = sBattleTerrainTable[terrain].tileset;
++    *tilemap = sBattleTerrainTable[terrain].tilemap;
++    *palette = sBattleTerrainTable[terrain].palette;
++}
++#endif
++
+ static void LoadBattleTerrainGfx(u16 terrain)
+ {
+     if (terrain >= NELEMS(sBattleTerrainTable))
 diff --git a/src/battle_controller_oak_old_man.c b/src/battle_controller_oak_old_man.c
 index 71926e57906f3fca9a034e9ce0d0714ecfb13062..796d76f81738853ea5e5960fcfe31cbdafedf74b 100644
 --- a/src/battle_controller_oak_old_man.c

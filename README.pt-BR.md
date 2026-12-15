@@ -38,6 +38,10 @@ controles) ele reutiliza para Kanto.
   tela de baixo em vez da de cima. Toque nele, ou aperte A ou B, para mostrar
   a página inteira de uma vez; toque numa página pronta para continuar. SKIP
   passa a conversa inteira, parando em qualquer pergunta.
+- **Pokédex de toque**: POKéDEX mostra os Pokémon já vistos numa lista que
+  você arrasta ou lança com o dedo, com uma Poké Ball nos capturados, e uma
+  página para cada um com categoria, tipos, altura, peso, descrição e grito.
+  A tela de cima vira a própria Pokédex, com o Pokémon na janela.
 - **Mapa da região interativo** (MAP, ou toque no nome do lugar): Kanto ou
   as ilhas Sevii, com a sua posição e as cidades já visitadas. Toque ou
   arraste para ver o nome de qualquer cidade, rota ou caverna; HERE volta

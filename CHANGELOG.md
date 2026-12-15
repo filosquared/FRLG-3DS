@@ -2,6 +2,12 @@
 
 ## FRLG 3DS — unreleased
 
+- A touch Pokédex: POKéDEX opens a list of the Pokémon you have seen, with
+  their icons and a Poké Ball for those caught, that you drag or flick;
+  tap one for its page (category, types, height, weight, entry and cry),
+  swipe or PREV/NEXT through them, and show all or only those caught. The
+  top screen turns into the Pokédex itself, with the Pokémon in its window
+  on the ground where it lives.
 - Wide field: the field fills the whole top screen at its real size,
   showing 25×15 tiles instead of 15×10, with the people and the next town
   or route coming into view at its edges. Menus and text boxes stay in the

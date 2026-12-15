@@ -52,11 +52,19 @@ void CtrEmu_EndVBlank(void)
 
 /* A tap on the touch screen's message box, as an A press. */
 u16 CtrBottom_ExtraKeys(void);
+/* The touch Pokédex has the buttons: the game gets none. */
+bool8 CtrBottom_HoldsKeys(void);
 
 u16 Platform_GetKeyInput(void)
 {
     const CtrInput *input = CtrInput_Get();
     u16 held = input->held | CtrBottom_ExtraKeys();
+
+    if (CtrBottom_HoldsKeys())
+    {
+        REG_KEYINPUT = KEYS_MASK;
+        return 0;
+    }
 
     /* Y is the 3DS's own SELECT, as in the Emerald build. */
     if (input->physicalHeld & CTR_KEY_Y)

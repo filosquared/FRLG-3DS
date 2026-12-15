@@ -55,6 +55,8 @@
 #include "3ds_platform.h"
 #include "3ds_log.h"
 #include "constants/region_map_sections.h"
+#include "sound.h"
+#include "pokedex_screen.h"
 
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
@@ -87,6 +89,7 @@ enum
     SCREEN_ACTIONS, /* in battle: the party and FIGHT/BAG/POKéMON/RUN */
     SCREEN_MOVES,   /* in battle: the four moves and BACK */
     SCREEN_KEYBOARD, /* the naming screen: a keyboard to type with */
+    SCREEN_DEX,     /* the touch Pokédex (3ds_frlg_dex.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -333,6 +336,8 @@ static const u8 *Ascii(const char *s, u8 *buf, int size)
         else if (c == ',') g = 0xB8;
         else if (c == '-') g = 0xAE;
         else if (c == '$') g = CHAR_CURRENCY;
+        else if (c == '?') g = CHAR_QUESTION_MARK;
+        else if (c == '!') g = CHAR_EXCL_MARK;
         else g = 0x00; /* space */
         buf[n++] = g;
     }
@@ -706,6 +711,14 @@ typedef struct
     bool8 talking;
     u32 messageHash;
     bool8 skipping, skipDown;
+    /* SCREEN_DEX */
+    u8 dexPage;           /* DEX_LIST or DEX_INFO */
+    bool8 dexNational, dexNationalOn, dexOwnedOnly;
+    u16 dexCount, dexCursor;
+    s32 dexScroll;
+    u16 dexSeen, dexOwned;
+    u8 dexPressed;        /* DEXB_* or DEXI_* under the finger, or NO_ACTION */
+    s16 dexRowDown;       /* the row under the finger, or -1 */
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -720,6 +733,11 @@ static u8 sRequestFrames;
 static u8 sBattleTap = NO_ACTION;
 static u8 sBattleTapFrames;
 static bool8 sShowMap;
+/* The touch Pokédex (3ds_frlg_dex.inc): open, and holding the game's
+ * buttons until they are let go after it closes. */
+static bool8 sShowDex, sDexHoldKeys;
+static void ReadDex(View *v);
+static void DrawDex(const View *v);
 /* The map's own state: the region shown and the cell picked, set to the
  * player's when it opens (sMapFresh). */
 static bool8 sMapFresh;
@@ -1280,6 +1298,15 @@ static void ReadView(View *v)
     /* The party's icons move only where the cards show. */
     if (!v->talking)
         v->iconFrame = (sFrame / 16) & 1;
+    /* The Pokédex, only while the field is free: anything that takes it
+     * closes it. */
+    if (sShowDex && (!FieldIsFree() || v->talking))
+        sShowDex = FALSE;
+    if (sShowDex)
+    {
+        ReadDex(v);
+        return;
+    }
     /* Only where the game could open its own map: the field, free. */
     if (sShowMap && FieldIsFree())
         sRegion = CtrRegionMap_Locate(&sMapX, &sMapY);
@@ -2495,6 +2522,11 @@ static void Draw(const View *v)
         }
         return;
     }
+    if (v->screen == SCREEN_DEX)
+    {
+        DrawDex(v);
+        return;
+    }
     DrawHeader(v);
     if (v->screen == SCREEN_MAP)
     {
@@ -2700,6 +2732,8 @@ static void UpdateBands(bool8 battle)
     sBandsOn = TRUE;
 }
 
+#include "3ds_frlg_dex.inc"
+
 /* ── Touch ─────────────────────────────────────────────────────────────── */
 
 static void OpenMap(void)
@@ -2742,6 +2776,8 @@ static void Released(const View *v, int x, int y)
         hit = ButtonAt(x, y);
         if (hit == ACT_POKEMON && ((v->enabled >> hit) & 1))
             OpenMap();
+        else if (hit == ACT_POKEDEX && ((v->enabled >> hit) & 1))
+            OpenDex();
         else if (hit != NO_ACTION && ((v->enabled >> hit) & 1))
             Request(hit);
         else if (CardsAt(x, y) && v->partyOn && gPlayerPartyCount)
@@ -2802,6 +2838,12 @@ static void HandleTouch(View *v)
     if (sWasTalking && !v->talking)
         sTalkEndFrame = sFrame;
     sWasTalking = v->talking;
+    if (v->screen == SCREEN_DEX)
+    {
+        sTouching = FALSE;
+        DexTouch(v, input);
+        return;
+    }
     if (input->touchActive)
     {
         if (!sTouching)
@@ -3005,6 +3047,10 @@ static bool8 RedrawParts(void)
             DrawBack(b);
         }
         break;
+    case SCREEN_DEX:
+        if (!RedrawDex(a, b))
+            return FALSE;
+        break;
     case SCREEN_MAP:
         same.curX = a->curX;
         same.curY = a->curY;
@@ -3136,6 +3182,8 @@ void CtrBottom_SoftReset(void)
     sRequest = NO_ACTION;
     sBattleTap = NO_ACTION;
     sShowMap = FALSE;
+    sShowDex = FALSE;
+    sDexHoldKeys = FALSE;
     sPressA = FALSE;
     sSkipping = sSkipPressed = FALSE;
     sMapX = sMapY = -1;

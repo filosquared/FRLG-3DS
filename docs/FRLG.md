@@ -60,10 +60,11 @@ Launcher; sound needs `SD:/3ds/dspfirm.cdc`. In
   with the rest of the game's read-only data, so no asset hooks or data pack
   are needed.
 - **`3ds_port/src/frlg/`**: the game loop (`3ds_frlg_game.c`), the platform
-  bridge (`3ds_frlg_bridge.c`), the touch panel (`3ds_frlg_bottom.c`) and
-  stand-ins for the Emerald build's native features that FireRed does not
-  have yet (`3ds_frlg_native.c`): voxel world, Pokédex top screen, battle
-  HUD, local wireless, day/night lighting.
+  bridge (`3ds_frlg_bridge.c`), the touch panel (`3ds_frlg_bottom.c`), the
+  touch Pokédex (`3ds_frlg_dex.inc`, `3ds_frlg_dex_top.c`) and stand-ins for
+  the Emerald build's native features that FireRed does not have yet
+  (`3ds_frlg_native.c`): voxel world, battle HUD, local wireless, day/night
+  lighting.
 - **The screen**: the game keeps its GBA 240×160 layout, and every frame is
   shown as one stage, scaled 1.5× on the top screen. Only the picture is
   composed (`CtrVideo_SetStageZoomed`): the margins the Emerald build draws
@@ -185,6 +186,35 @@ with the game's `BufferCharacter`, DEL is its `DeleteTextCharacter`, and OK
 moves to `STATE_PRESSED_OK` as the game's OK button does. `CtrNaming_Get`
 gives the panel the title, the name and its length while the naming screen
 runs.
+
+### The Pokédex
+
+POKéDEX opens a touch Pokédex in place of the game's own
+(`3ds_frlg_dex.inc`, included by `3ds_frlg_bottom.c`):
+
+- **The list**: every number up to the last Pokémon seen, each with its
+  icon, number, name and a Poké Ball if caught; numbers not seen yet are
+  dark rows. Drag it, or flick it and it runs on; tap a row to pick it, tap
+  it again (or INFO) for its page. ALL/OWNED lists only those caught, and
+  KANTO/NATIONAL switches once the National Pokédex is had. The header
+  counts those seen and owned.
+- **A page**: the number and name, the category, the types, height and
+  weight as the English game gives them, and the entry. One seen but not
+  caught keeps those hidden. PREV/NEXT (or a swipe across the card) go to
+  the previous or next Pokémon seen, playing its cry; CRY plays it again.
+- **The top screen** shows the Emerald build's Pokédex device
+  (`3ds_dex_top.c`) in place of the field, with the Pokémon picked in its
+  window over the battle terrain where it is met (`3ds_frlg_dex_top.c`,
+  `CtrVideo_SetDexTopAlone`; the terrain from `battle_bg.c`,
+  `CtrBattleBg_Terrain`). While the list moves, the window keeps what it
+  shows.
+- **Buttons**: while it is open the game is given none
+  (`CtrBottom_HoldsKeys`, in `Platform_GetKeyInput`), so the player stays
+  put; Up and Down move the pick, Left/Right and L/R a page, A opens a page,
+  B goes back and closes. After it closes, the game gets no buttons until
+  all are let go.
+- **Smoothness**: each row is drawn once and kept (the twelve last used); a
+  frame of scrolling copies them into place and sends only the list.
 
 ### The region map
 
