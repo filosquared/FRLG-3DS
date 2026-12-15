@@ -2034,6 +2034,21 @@ index 41567772299000ba5855419e5c39ad9373a34c20..ef49e9ced3a87ec1cc8ce73a78760336
  u32 ExtractMetatileAttribute(u32 attributes, u8 attributeType)
  {
      if (attributeType >= METATILE_ATTRIBUTE_COUNT) // Check for METATILE_ATTRIBUTES_ALL
+diff --git a/src/help_system_util.c b/src/help_system_util.c
+index d07881e00ab9fcd3285c572d8cd63e2dac677b75..b4dc60b2f2329ba94b65fe903ccb9fb1a285ed32 100644
+--- a/src/help_system_util.c
++++ b/src/help_system_util.c
+@@ -45,6 +45,10 @@ u8 RunHelpSystemCallback(void)
+     {
+     case 0:
+         sInHelpSystem = 0;
++#ifdef PLATFORM_3DS
++        // No help screen on L or R: the buttons do nothing in HELP mode.
++        return 0;
++#endif
+         if (gSaveBlock2Ptr->optionsButtonMode != OPTIONS_BUTTON_MODE_HELP)
+             return 0;
+         if (JOY_NEW(R_BUTTON) && gHelpSystemToggleWithRButtonDisabled == TRUE)
 diff --git a/src/intro.c b/src/intro.c
 index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f984daa19 100644
 --- a/src/intro.c

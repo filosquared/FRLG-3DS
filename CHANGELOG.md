@@ -2,6 +2,8 @@
 
 ## FRLG 3DS — unreleased
 
+- No more help screen on L or R: the buttons do nothing in the field in
+  the HELP button mode.
 - The party on the touch screen works: tap a Pokémon to pick it and the top
   screen shows it at large (types, HP, stats, nature, ability, held item,
   moves with their PP). Drag a card onto another to swap the two, or SWITCH

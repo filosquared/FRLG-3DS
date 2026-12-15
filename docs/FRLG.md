@@ -179,6 +179,11 @@ on SELECT.
   pick, left and right (or L and R) change pockets, A uses, SELECT registers
   and B or START closes.
 
+### No help screen
+
+The game's help screen (L or R in the HELP button mode) is gone:
+`help_system_util.c`'s `RunHelpSystemCallback` never opens it.
+
 ### Dialogue
 
 While someone or something is talking in the field (a person, a sign, Oak),
