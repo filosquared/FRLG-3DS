@@ -61,4 +61,19 @@ void CtrDexTop_DrawEye(float sign, float slider);
 /* Not shown this frame: the textures are given back. */
 void CtrDexTop_Idle(void);
 
+/*
+ * A card in place of the top screen's picture (3ds_frlg_card.inc): a whole
+ * 400x240 picture the game side draws (the naming screen's, the catch's
+ * "Gotcha!"), drawn with the Pokédex device's plumbing. `pixels` is RGB565,
+ * column by column from the left, each column from the bottom up (pixel
+ * (x, y) at x * 240 + 239 - y), and is copied. CELEBRATE drops the card in
+ * from above and twinkles stars over it.
+ */
+#define CTR_TOP_CARD_W 400
+#define CTR_TOP_CARD_H 240
+enum { CTR_CARD_PLAIN, CTR_CARD_CELEBRATE };
+void CtrTopCard_Show(const uint16_t *pixels, unsigned style);
+void CtrTopCard_Hide(void);
+bool CtrTopCard_Active(void);
+
 #endif /* CTR_DEX_TOP_H */

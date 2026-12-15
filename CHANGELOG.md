@@ -2,6 +2,17 @@
 
 ## FRLG 3DS — unreleased
 
+- A touch options page: OPTION opens the game's own options (text speed,
+  battle scene, battle style, sound, buttons) as rows of choices you tap,
+  and an EXTRAS tab with the port's own: EXP SHARE (the Pokémon that fought
+  get all the EXP, the rest of the party half), AUTO-RUN (run without B,
+  hold B to walk), FAST BATTLES (quicker HP and EXP bars and pauses) and
+  WIDE FIELD (turn it off for the magnified GBA view).
+- A flashier catch: the ball leaves a glowing trail, flashes on each shake
+  and bursts into stars when it clicks; then "Gotcha!" and the Pokémon drop
+  in on the top screen in place of the battle until you go on.
+- Naming on the top screen: while you type a name, the top screen shows who
+  you are naming, large, with the name in big letters as you type it.
 - A touch Pokédex: POKéDEX opens a list of the Pokémon you have seen, with
   their icons and a Poké Ball for those caught, that you drag or flick;
   tap one for its page (category, types, height, weight, entry and cry),

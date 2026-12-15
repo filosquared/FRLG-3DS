@@ -57,6 +57,10 @@
 #include "constants/region_map_sections.h"
 #include "sound.h"
 #include "pokedex_screen.h"
+#include "platform.h"
+#include "3ds_dex_top.h"
+#include "constants/trainers.h"
+#include "constants/songs.h"
 
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
@@ -90,6 +94,7 @@ enum
     SCREEN_MOVES,   /* in battle: the four moves and BACK */
     SCREEN_KEYBOARD, /* the naming screen: a keyboard to type with */
     SCREEN_DEX,     /* the touch Pokédex (3ds_frlg_dex.inc) */
+    SCREEN_OPTIONS, /* the touch OPTIONS page (3ds_frlg_options.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -338,6 +343,7 @@ static const u8 *Ascii(const char *s, u8 *buf, int size)
         else if (c == '$') g = CHAR_CURRENCY;
         else if (c == '?') g = CHAR_QUESTION_MARK;
         else if (c == '!') g = CHAR_EXCL_MARK;
+        else if (c == '=') g = CHAR_EQUALS;
         else g = 0x00; /* space */
         buf[n++] = g;
     }
@@ -719,6 +725,9 @@ typedef struct
     u16 dexSeen, dexOwned;
     u8 dexPressed;        /* DEXB_* or DEXI_* under the finger, or NO_ACTION */
     s16 dexRowDown;       /* the row under the finger, or -1 */
+    /* SCREEN_OPTIONS */
+    u8 optTab, optCursor, optPressed;
+    u8 optValues[12];
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -738,6 +747,10 @@ static bool8 sShowMap;
 static bool8 sShowDex, sDexHoldKeys;
 static void ReadDex(View *v);
 static void DrawDex(const View *v);
+/* The touch OPTIONS page (3ds_frlg_options.inc). */
+static bool8 sShowOptions;
+static void ReadOptions(View *v);
+static void DrawOptions(const View *v);
 /* The map's own state: the region shown and the cell picked, set to the
  * player's when it opens (sMapFresh). */
 static bool8 sMapFresh;
@@ -1302,6 +1315,13 @@ static void ReadView(View *v)
      * closes it. */
     if (sShowDex && (!FieldIsFree() || v->talking))
         sShowDex = FALSE;
+    if (sShowOptions && (!FieldIsFree() || v->talking))
+        sShowOptions = FALSE;
+    if (sShowOptions)
+    {
+        ReadOptions(v);
+        return;
+    }
     if (sShowDex)
     {
         ReadDex(v);
@@ -2527,6 +2547,11 @@ static void Draw(const View *v)
         DrawDex(v);
         return;
     }
+    if (v->screen == SCREEN_OPTIONS)
+    {
+        DrawOptions(v);
+        return;
+    }
     DrawHeader(v);
     if (v->screen == SCREEN_MAP)
     {
@@ -2733,6 +2758,8 @@ static void UpdateBands(bool8 battle)
 }
 
 #include "3ds_frlg_dex.inc"
+#include "3ds_frlg_options.inc"
+#include "3ds_frlg_card.inc"
 
 /* ── Touch ─────────────────────────────────────────────────────────────── */
 
@@ -2778,6 +2805,8 @@ static void Released(const View *v, int x, int y)
             OpenMap();
         else if (hit == ACT_POKEDEX && ((v->enabled >> hit) & 1))
             OpenDex();
+        else if (hit == ACT_OPTION && ((v->enabled >> hit) & 1))
+            OpenOptions();
         else if (hit != NO_ACTION && ((v->enabled >> hit) & 1))
             Request(hit);
         else if (CardsAt(x, y) && v->partyOn && gPlayerPartyCount)
@@ -2842,6 +2871,12 @@ static void HandleTouch(View *v)
     {
         sTouching = FALSE;
         DexTouch(v, input);
+        return;
+    }
+    if (v->screen == SCREEN_OPTIONS)
+    {
+        sTouching = FALSE;
+        OptTouch(v, input);
         return;
     }
     if (input->touchActive)
@@ -3051,6 +3086,8 @@ static bool8 RedrawParts(void)
         if (!RedrawDex(a, b))
             return FALSE;
         break;
+    case SCREEN_OPTIONS:
+        return FALSE;
     case SCREEN_MAP:
         same.curX = a->curX;
         same.curY = a->curY;
@@ -3087,6 +3124,7 @@ static bool8 RedrawParts(void)
 }
 
 static void FrameBody(void);
+static void CardFrame(void);
 
 /* Each frame, timed: a frame that takes the panel long (a redraw at a
  * letter, a battle menu) is logged, the slowest so far and any over 8 ms,
@@ -3099,6 +3137,7 @@ void CtrBottom_Frame(void)
 
     sBandMs = sBandDrawMs = sDrawMs = sBlitMs = 0;
     FrameBody();
+    CardFrame();
     ms = CtrPlatform_TickMs(CtrPlatform_Ticks() - start);
     if (ms > peak + 0.25f || ms > 8.0f)
     {
@@ -3183,6 +3222,7 @@ void CtrBottom_SoftReset(void)
     sBattleTap = NO_ACTION;
     sShowMap = FALSE;
     sShowDex = FALSE;
+    sShowOptions = FALSE;
     sDexHoldKeys = FALSE;
     sPressA = FALSE;
     sSkipping = sSkipPressed = FALSE;

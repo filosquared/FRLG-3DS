@@ -61,7 +61,9 @@ Launcher; sound needs `SD:/3ds/dspfirm.cdc`. In
   are needed.
 - **`3ds_port/src/frlg/`**: the game loop (`3ds_frlg_game.c`), the platform
   bridge (`3ds_frlg_bridge.c`), the touch panel (`3ds_frlg_bottom.c`), the
-  touch Pokédex (`3ds_frlg_dex.inc`, `3ds_frlg_dex_top.c`) and stand-ins for
+  touch Pokédex (`3ds_frlg_dex.inc`, `3ds_frlg_dex_top.c`), the options page
+  (`3ds_frlg_options.inc`), the top screen's cards (`3ds_frlg_card.inc`)
+  and stand-ins for
   the Emerald build's native features that FireRed does not have yet
   (`3ds_frlg_native.c`): voxel world, battle HUD, local wireless, day/night
   lighting.
@@ -105,6 +107,9 @@ rectangle in the middle.
   other window (Flash, the battle transitions, the quest log's bars), a
   scanline effect or weather other than sun and shade, and every screen
   that is not the field, are the GBA picture magnified as before.
+- WIDE FIELD on the touch OPTIONS page turns it off, for the GBA picture
+  magnified everywhere (`CtrOption_WideField`; settings.txt keeps
+  `zoom_field=1`).
 
 ## The touch panel
 
@@ -176,9 +181,20 @@ conversation doesn't open the party.
 Whenever the game asks for a name (the player's, the rival's, a nickname, a
 PC box), the touch screen shows a keyboard: QWERTY letters with a case key,
 a page of digits and symbols (the characters the game's own keyboard has),
-SPACE, DEL and OK, and the name so far above them with its empty slots. The
-game's own screen stays on top and fills in as you type; its D-pad keyboard
-still works. Once the name is full the character keys grey out.
+SPACE, DEL and OK, and the name so far above them with its empty slots. Its
+D-pad keyboard still works. Once the name is full the character keys grey
+out.
+
+The top screen shows a card in place of the game's naming screen
+(`3ds_frlg_card.inc`): who is being named large on the left on a lit disc -
+the Pokémon, the player (Red or Leaf) or the rival, a crate for a PC box -
+and on the right the question ("PIDGEY's nickname?"), the name in big
+letters as it is typed, a slot for each letter it can have with the next
+one lit, and the count. The card is drawn by the CPU with the panel's fonts
+and shapes into a 400×240 canvas of its own, only when the name changes,
+and shown by `3ds_dex_top.c`'s `CtrTopCard_Show` through the Pokédex
+device's path in the compositor. `naming_screen.c`'s `CtrNaming_Subject`
+says who is named.
 
 The keys go through `naming_screen.c`'s `CtrNaming_Key`, which
 `HandleKeyboardEvent` reads before the game's own input: a character is added
@@ -215,6 +231,31 @@ POKéDEX opens a touch Pokédex in place of the game's own
   all are let go.
 - **Smoothness**: each row is drawn once and kept (the twelve last used); a
   frame of scrolling copies them into place and sends only the list.
+
+### Options
+
+OPTION opens a touch options page in place of the game's own menu
+(`3ds_frlg_options.inc`), with two tabs:
+
+- **GAME**: the game's own options, kept in the save as its menu keeps
+  them: TEXT SPEED, BATTLE SCENE, BATTLE STYLE, SOUND and BUTTONS.
+- **EXTRAS**, the port's own, kept on the SD card in settings.txt:
+  - **EXP SHARE** (`exp_share`): as in the later games, every Pokémon that
+    fought gets the whole EXP and the rest of the party (Eggs excepted)
+    half, without the Exp. Share item (`battle_script_commands.c`,
+    `Cmd_getexp`).
+  - **AUTO-RUN** (`run`): running without B once the Running Shoes are had;
+    B held walks (`field_player_avatar.c`).
+  - **FAST BATTLES** (`fast_battle`): the HP and EXP bars move three steps a
+    frame (`battle_interface.c`, `MoveBattleBar`) and the battle script's
+    pauses are half as long (`Cmd_pause`). The animations keep their speed
+    and every frame is shown; L and R still fast-forward the battle.
+  - **WIDE FIELD** (`zoom_field`): see the wide field above.
+
+Each row is a label and its choices side by side; a tap on a choice picks
+it, a tap on the label steps to the next. The D-pad moves the pick and
+changes it, A steps it, L and R switch the tab, B and START close it. Like
+the Pokédex, it holds the game's buttons while open.
 
 ### The region map
 
@@ -277,6 +318,24 @@ a menu. The first rival battle and the old man's catching demo run on their
 own controller (`battle_controller_oak_old_man.c`), whose action menu takes
 the same taps.
 
+## The catch
+
+The ball's throw, shakes and click are the game's own, with more show
+(`battle_anim_special.c`):
+
+- **The throw** leaves a trail of the ball's own particles along its arc,
+  one every other frame, drifting and blinking out.
+- **Each shake** flashes the ball white and fades it back.
+- **The click** bursts twelve stars out from the ball, over the game's own
+  three.
+- **"Gotcha!"**: with the fanfare (`CtrCatch_Caught`), the top screen shows
+  a card in place of the battle: the Pokémon at 2x (its shiny colours if
+  shiny) on a lit disc, rays of light behind it, "Gotcha!" above and "…
+  was caught!" below. It drops in from above with a little bounce and
+  stars twinkle over it (`CTR_CARD_CELEBRATE`). It stays at least two and
+  a half seconds, then until A, B or a tap moves the message on, so the
+  Pokédex page and the nickname question come up as usual.
+
 ## HMs without the move
 
 With an HM in the Bag, its field move works without any Pokémon knowing it
@@ -292,8 +351,8 @@ With an HM in the Bag, its field move works without any Pokémon knowing it
 The badges are still needed as in the original, and so is the HM itself: the
 badge alone would skip the S.S. Anne (Cut) or the Safari Zone (Surf). The
 Pokémon shown using the move is the first that could learn it, or else the
-first in the party. It is always on: the FireRed build has no options pages
-yet (the Emerald build has the same feature as an option).
+first in the party. It is always on (the Emerald build has the same feature
+as an option).
 
 ## Fixes for the port
 

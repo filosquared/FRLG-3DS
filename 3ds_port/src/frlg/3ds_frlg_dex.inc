@@ -137,6 +137,7 @@ static void OpenDex(void)
     sShowDex = TRUE;
     sDexFresh = TRUE;
     sShowMap = FALSE;
+    sShowOptions = FALSE;
 }
 
 static void CloseDex(void)
@@ -845,5 +846,5 @@ bool8 CtrBottom_HoldsKeys(void)
 {
     if (sDexHoldKeys && !(CtrInput_Get()->held & CTR_KEY_GAME))
         sDexHoldKeys = FALSE;
-    return sShowDex || sDexHoldKeys;
+    return sShowDex || sShowOptions || sDexHoldKeys;
 }

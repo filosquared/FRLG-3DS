@@ -38,6 +38,13 @@ controles) ele reutiliza para Kanto.
   tela de baixo em vez da de cima. Toque nele, ou aperte A ou B, para mostrar
   a página inteira de uma vez; toque numa página pronta para continuar. SKIP
   passa a conversa inteira, parando em qualquer pergunta.
+- **Opções de toque**: OPTION mostra as opções do jogo em linhas que você
+  toca, e as do port: EXP SHARE (quem lutou ganha toda a EXP, o resto da
+  equipe metade), AUTO-RUN, FAST BATTLES e um botão para o campo largo.
+- **Captura e nomes**: a bola deixa um rastro brilhante, pisca a cada
+  balançada e solta estrelas; depois "Gotcha!" e o Pokémon tomam a tela de
+  cima. Ao digitar um nome, a tela de cima mostra quem você está nomeando,
+  com o nome em letras grandes.
 - **Pokédex de toque**: POKéDEX mostra os Pokémon já vistos numa lista que
   você arrasta ou lança com o dedo, com uma Poké Ball nos capturados, e uma
   página para cada um com categoria, tipos, altura, peso, descrição e grito.

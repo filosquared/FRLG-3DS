@@ -12480,7 +12480,7 @@ void CtrVideo_Present(void)
     /* The Pokédex drawn natively down there still has its device up here:
      * the top screen is drawn as with its picture down there (down), the
      * bottom one's picture is not. */
-    bool down = bottom || (wanted && native && CtrDexTop_Active()) || (sDexTopAlone && CtrDexTop_Active());
+    bool down = bottom || (wanted && native && CtrDexTop_Active()) || (sDexTopAlone && CtrDexTop_Active()) || CtrTopCard_Active();
     bool dexUp = down && CtrDexTop_Active();
     sBottomInUse = bottom;
     if (dexUp)

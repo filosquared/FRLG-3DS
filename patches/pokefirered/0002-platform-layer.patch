@@ -424,10 +424,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..8370628fd41105954a70688c93a47cc6
  void ItemUseCB_TMHM(u8 taskId, TaskFunc func);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..ee52ae424234e3635a98a22ae204297d9f4a389d
+index 0000000000000000000000000000000000000000..a64fc926cdf6b6a5ff15e14251f46c197b047965
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,26 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -440,6 +440,18 @@ index 0000000000000000000000000000000000000000..ee52ae424234e3635a98a22ae204297d
 +/* Interleaved stereo in fixed point, 1 << 23 to full scale; the count is in bytes. */
 +void Platform_QueueAudio(s32 *audioBuffer, s32 samplesPerFrame);
 +u16 Platform_GetKeyInput(void);
++
++#ifdef PLATFORM_3DS
++// The touch OPTIONS page's own options (3ds_frlg_options.inc).
++bool8 CtrOption_ExpShare(void);
++bool8 CtrOption_RunAlways(void);
++bool8 CtrOption_FastBattles(void);
++// The catch's show (3ds_frlg_card.inc): the "Gotcha!" card on the top
++// screen once the ball has clicked shut.
++void CtrCatch_Caught(u16 species, bool8 shiny);
++// The naming screen's subject, for its card on the top screen.
++bool8 CtrNaming_Subject(u8 *templateNum, u16 *species, u32 *personality, u8 *gender);
++#endif
 +
 +#endif
 diff --git a/include/platform/dma.h b/include/platform/dma.h
@@ -740,6 +752,168 @@ index 87e71d0ad627009e68574cbe1a7ec5008dd6d098..f72d66b6f1c3fddffd08d50d6b7a9bea
      switch (sAnimTaskAffineAnim->type)
      {
      default:
+diff --git a/src/battle_anim_special.c b/src/battle_anim_special.c
+index 23eb9ebe4f7444c16764bbd11b0da088d41c596d..56ef48993c63bf90cfa79093647e6d5bc9dfe964 100644
+--- a/src/battle_anim_special.c
++++ b/src/battle_anim_special.c
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "battle.h"
+ #include "battle_anim.h"
+@@ -807,6 +810,55 @@ static void AnimTask_ThrowBallSpecial_ResetPlayerSprite(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The catch's show: a glowing trail behind the ball in flight, a flash of
++ * the ball on each shake and a burst of stars when it clicks shut, all in
++ * the ball's own particles; and the "Gotcha!" card on the top screen
++ * (CtrCatch_Caught, 3ds_frlg_card.inc).
++ */
++#define sCtrLife data[0]
++#define sCtrVx   data[1]
++#define sCtrVy   data[2]
++#define sCtrFx   data[3]
++#define sCtrFy   data[4]
++
++// Moves 1/16 px a unit a frame, slowing; blinks out over its last frames.
++static void SpriteCB_CtrSpark(struct Sprite *sprite)
++{
++    sprite->sCtrFx += sprite->sCtrVx;
++    sprite->sCtrFy += sprite->sCtrVy;
++    sprite->x2 = sprite->sCtrFx >> 4;
++    sprite->y2 = sprite->sCtrFy >> 4;
++    sprite->sCtrVx -= sprite->sCtrVx / 8;
++    sprite->sCtrVy -= sprite->sCtrVy / 8 - 1; // and a little fall
++    if (sprite->sCtrLife < 8)
++        sprite->invisible = sprite->sCtrLife & 1;
++    if (--sprite->sCtrLife <= 0)
++        DestroySprite(sprite);
++}
++
++static void CtrSpark(u8 ballId, s16 x, s16 y, s16 vx, s16 vy, s16 life, u8 subpriority)
++{
++    u8 spriteId = CreateSprite(&sBallParticlesSpriteTemplates[ballId], x, y, subpriority);
++
++    if (spriteId == MAX_SPRITES)
++        return;
++    gSprites[spriteId].sCtrLife = life;
++    gSprites[spriteId].sCtrVx = vx;
++    gSprites[spriteId].sCtrVy = vy;
++    gSprites[spriteId].oam.priority = 1;
++    gSprites[spriteId].callback = SpriteCB_CtrSpark;
++    StartSpriteAnim(&gSprites[spriteId], sBallParticleAnimNums[ballId]);
++}
++
++// Twelve ways round, 40/16 px a frame at the start.
++static const s8 sCtrBurst[12][2] = {
++    {40, 0}, {35, 20}, {20, 35}, {0, 40}, {-20, 35}, {-35, 20},
++    {-40, 0}, {-35, -20}, {-20, -35}, {0, -40}, {20, -35}, {35, -20},
++};
++#endif
++
+ static void SpriteCB_ThrowBall_Init(struct Sprite *sprite)
+ {
+     u16 destX = sprite->data[1];
+@@ -819,12 +871,24 @@ static void SpriteCB_ThrowBall_Init(struct Sprite *sprite)
+     sprite->sTransl_ArcAmpl = -40;
+     InitAnimArcTranslation(sprite);
+     sprite->callback = SpriteCB_ThrowBall_ArcFlight;
++#ifdef PLATFORM_3DS
++    if (ItemIdToBallId(gLastUsedItem) < POKEBALL_COUNT)
++        LoadBallParticleGfx(ItemIdToBallId(gLastUsedItem));
++#endif
+ }
+ 
+ static void SpriteCB_ThrowBall_ArcFlight(struct Sprite *sprite)
+ {
+     int i;
+     u8 ballId;
++#ifdef PLATFORM_3DS
++    // The trail: a spark left where the ball is every other frame.
++    static u8 sCtrTrail;
++
++    ballId = ItemIdToBallId(gLastUsedItem);
++    if ((++sCtrTrail & 1) && ballId < POKEBALL_COUNT)
++        CtrSpark(ballId, sprite->x + sprite->x2, sprite->y + sprite->y2, 0, -4, 14, sprite->subpriority + 1);
++#endif
+ 
+     if (TranslateAnimHorizontalArc(sprite))
+     {
+@@ -1002,6 +1066,15 @@ static void SpriteCB_ThrowBall_Bounce(struct Sprite *sprite)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// A shake's pulse: the ball flashes white and fades back.
++static void CtrShakePulse(struct Sprite *sprite)
++{
++    if (!gPaletteFade.active)
++        BeginNormalPaletteFade(0x10000 << sprite->oam.paletteNum, 0, 12, 0, RGB_WHITE);
++}
++#endif
++
+ static void SpriteCB_ThrowBall_InitShake(struct Sprite *sprite)
+ {
+     if (++sprite->data[3] == 31)
+@@ -1012,6 +1085,9 @@ static void SpriteCB_ThrowBall_InitShake(struct Sprite *sprite)
+         gBattleSpritesDataPtr->animationData->ballSubpx = 0;
+         sprite->callback = SpriteCB_ThrowBall_DoShake;
+         PlaySE(SE_BALL);
++#ifdef PLATFORM_3DS
++        CtrShakePulse(sprite);
++#endif
+     }
+ }
+ 
+@@ -1154,6 +1230,9 @@ static void SpriteCB_ThrowBall_DoShake(struct Sprite *sprite)
+                 StartSpriteAffineAnim(sprite, 1);
+ 
+             PlaySE(SE_BALL);
++#ifdef PLATFORM_3DS
++            CtrShakePulse(sprite);
++#endif
+         }
+         break;
+     }
+@@ -1187,6 +1266,16 @@ static void SpriteCB_ThrowBall_DoClick(struct Sprite *sprite)
+         PlaySE(SE_BALL_CLICK);
+         BlendPalettes(0x10000 << sprite->oam.paletteNum, 6, RGB_BLACK);
+         CreateStarsWhenBallClicks(sprite);
++#ifdef PLATFORM_3DS
++        {
++            // The burst: twelve stars out from the ball.
++            u32 i;
++
++            for (i = 0; i < ARRAY_COUNT(sCtrBurst); i++)
++                CtrSpark(BALL_MASTER, sprite->x, sprite->y - 4, sCtrBurst[i][0], sCtrBurst[i][1], 30 + (i & 3) * 3,
++                         sprite->subpriority ? sprite->subpriority - 1 : 0);
++        }
++#endif
+     }
+     else if (sprite->data[4] == 60)
+     {
+@@ -1198,6 +1287,15 @@ static void SpriteCB_ThrowBall_DoClick(struct Sprite *sprite)
+         UpdateOamPriorityInAllHealthboxes(1);
+         m4aMPlayAllStop();
+         PlaySE(MUS_CAUGHT_INTRO);
++#ifdef PLATFORM_3DS
++        {
++            struct Pokemon *mon = GetBattlerSide(*battler) == B_SIDE_OPPONENT
++                                ? &gEnemyParty[gBattlerPartyIndexes[*battler]]
++                                : &gPlayerParty[gBattlerPartyIndexes[*battler]];
++
++            CtrCatch_Caught(GetMonData(mon, MON_DATA_SPECIES), IsMonShiny(mon));
++        }
++#endif
+     }
+     else if (sprite->data[4] == 315)
+     {
 diff --git a/src/battle_anim_utility_funcs.c b/src/battle_anim_utility_funcs.c
 index 896c6411ac00b7c0cb8cd447813624b6ea70de00..eabb922a6a1632f1f57352303ebfeca9b4bde13d 100644
 --- a/src/battle_anim_utility_funcs.c
@@ -1029,10 +1203,18 @@ index a2662c39a6f66adb48b38d7b5797f8be54a6cc6b..2ba8ec6dc6c4b161852191f5dd7287fb
          sBattleBuffersTransferData[2 + i] = battlePartyOrder[i];
      PrepareBufferDataTransfer(bufferId, sBattleBuffersTransferData, 5);
 diff --git a/src/battle_interface.c b/src/battle_interface.c
-index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..75deff911766d6efd0eae055c1f9ccb10304d6bf 100644
+index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..c81d780a9f31c1a05e038b2fa79229a214d57059 100644
 --- a/src/battle_interface.c
 +++ b/src/battle_interface.c
-@@ -1769,11 +1769,22 @@ static void UpdateLeftNoOfBallsTextOnHealthbox(u8 healthboxSpriteId)
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "battle_anim.h"
+ #include "battle_interface.h"
+@@ -1769,11 +1772,22 @@ static void UpdateLeftNoOfBallsTextOnHealthbox(u8 healthboxSpriteId)
      RemoveWindowOnHealthbox(windowId);
  }
  
@@ -1055,7 +1237,31 @@ index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..75deff911766d6efd0eae055c1f9ccb1
      if (elementId == HEALTHBOX_ALL && !IsDoubleBattle())
          GetBattlerSide(battlerId); // Pointless function call.
  
-@@ -1884,9 +1895,64 @@ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
+@@ -1849,6 +1863,13 @@ void UpdateHealthboxAttribute(u8 healthboxSpriteId, struct Pokemon *mon, u8 elem
+ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
+ {
+     s32 currentBarValue;
++#ifdef PLATFORM_3DS
++    // FASTER BATTLES (the touch OPTIONS page): the bars move three steps a
++    // frame rather than one.
++    u8 ctrSteps = CtrOption_FastBattles() ? 3 : 1;
++
++    do {
++#endif
+ 
+     if (whichBar == HEALTH_BAR)
+     {
+@@ -1877,6 +1898,9 @@ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
+                                           B_EXPBAR_NUM_TILES,
+                                           increment);
+     }
++#ifdef PLATFORM_3DS
++    } while (--ctrSteps != 0 && currentBarValue != -1);
++#endif
+ 
+     if (whichBar == EXP_BAR || (whichBar == HEALTH_BAR && !gBattleSpritesDataPtr->battlerData[battlerId].hpNumbersNoBars))
+         MoveBattleBarGraphically(battlerId, whichBar);
+@@ -1884,9 +1908,64 @@ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
      if (currentBarValue == -1)
          gBattleSpritesDataPtr->battleBars[battlerId].currValue = 0;
  
@@ -1147,6 +1353,77 @@ index a6392be9a91cd8171d920ff45c684b627b0c98b1..76c366ba0835fadbac9135a35d853506
      AddTextPrinter(&printerTemplate, speed, NULL);
      if (!(textFlags & 0x80))
      {
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+index 67f90a37044db87091b2174f78fe1e31ad2ef10d..9f92dad8d364e346632493752edcf7eba16530fa 100644
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "item.h"
+ #include "util.h"
+@@ -3165,6 +3168,17 @@ static void Cmd_getexp(void)
+ 
+             calculatedExp = gSpeciesInfo[gBattleMons[gBattlerFainted].species].expYield * gBattleMons[gBattlerFainted].level / 7;
+ 
++#ifdef PLATFORM_3DS
++            // EXP SHARE (the touch OPTIONS page), as the later games have it:
++            // every Pokémon that fought gets the whole of it, the rest of
++            // the party half. A held Exp. Share then adds nothing more.
++            if (CtrOption_ExpShare())
++            {
++                *exp = calculatedExp != 0 ? calculatedExp : 1;
++                gExpShareExp = calculatedExp / 2 != 0 ? calculatedExp / 2 : 1;
++            }
++            else
++#endif
+             if (viaExpShare) // at least one mon is getting exp via exp share
+             {
+                 *exp = SAFE_DIV(calculatedExp / 2, viaSentIn);
+@@ -3198,7 +3212,12 @@ static void Cmd_getexp(void)
+             else
+                 holdEffect = ItemId_GetHoldEffect(item);
+ 
+-            if (holdEffect != HOLD_EFFECT_EXP_SHARE && !(gBattleStruct->sentInPokes & 1))
++            if (holdEffect != HOLD_EFFECT_EXP_SHARE && !(gBattleStruct->sentInPokes & 1)
++#ifdef PLATFORM_3DS
++             // EXP SHARE: the whole party shares, an Egg excepted.
++             && (!CtrOption_ExpShare() || GetMonData(&gPlayerParty[gBattleStruct->expGetterMonId], MON_DATA_IS_EGG))
++#endif
++            )
+             {
+                 *(&gBattleStruct->sentInPokes) >>= 1;
+                 gBattleScripting.getexpState = 5;
+@@ -3227,6 +3246,14 @@ static void Cmd_getexp(void)
+                     else
+                         gBattleMoveDamage = 0;
+ 
++#ifdef PLATFORM_3DS
++                    if (CtrOption_ExpShare())
++                    {
++                        if (!(gBattleStruct->sentInPokes & 1))
++                            gBattleMoveDamage = gExpShareExp;
++                    }
++                    else
++#endif
+                     if (holdEffect == HOLD_EFFECT_EXP_SHARE)
+                         gBattleMoveDamage += gExpShareExp;
+                     if (holdEffect == HOLD_EFFECT_LUCKY_EGG)
+@@ -3764,6 +3791,11 @@ static void Cmd_pause(void)
+     if (gBattleControllerExecFlags == 0)
+     {
+         u16 value = T2_READ_16(gBattlescriptCurrInstr + 1);
++#ifdef PLATFORM_3DS
++        // FASTER BATTLES: the script's pauses at half length.
++        if (CtrOption_FastBattles())
++            value = (value + 1) / 2;
++#endif
+         if (++gPauseCounterBattle >= value)
+         {
+             gPauseCounterBattle = 0;
 diff --git a/src/battle_transition.c b/src/battle_transition.c
 index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295285264fe 100644
 --- a/src/battle_transition.c
@@ -1633,10 +1910,30 @@ index b1b6465941133b927505be92d189a7c283e4722f..eee5866837d9776f44940c67b849cb49
      {
          gFieldInputRecord.pressedStartButton = TRUE;
 diff --git a/src/field_player_avatar.c b/src/field_player_avatar.c
-index ef086dda3a6bf2d175861d6a7be1831790208ecb..ec4205fce6e6ed5aebf32a6ffa5e548ef085701f 100644
+index ef086dda3a6bf2d175861d6a7be1831790208ecb..689151696347d8a0aeb2d0fabbf72cbfd56dc775 100644
 --- a/src/field_player_avatar.c
 +++ b/src/field_player_avatar.c
-@@ -1194,6 +1194,11 @@ bool8 PartyHasMonWithSurf(void)
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "bike.h"
+ #include "event_data.h"
+@@ -513,6 +516,11 @@ static void PlayerNotOnBikeMoving(u8 direction, u16 heldKeys)
+         return;
+     }
+ 
++#ifdef PLATFORM_3DS
++    // AUTO-RUN (the touch OPTIONS page): running unless B is held.
++    if (CtrOption_RunAlways() && FlagGet(FLAG_SYS_B_DASH))
++        heldKeys ^= B_BUTTON;
++#endif
+     if ((heldKeys & B_BUTTON) && FlagGet(FLAG_SYS_B_DASH)
+         && !IsRunningDisallowed(gObjectEvents[gPlayerAvatar.objectEventId].currentMetatileBehavior))
+     {
+@@ -1194,6 +1202,11 @@ bool8 PartyHasMonWithSurf(void)
              if (MonKnowsMove(&gPlayerParty[i], MOVE_SURF))
                  return TRUE;
          }
@@ -2413,10 +2710,18 @@ index b44c421dc565ad1750c30f60afb5b5c61a10fee8..93cb72b26b5766f47ef7a2c36034e948
  }
 +#endif
 diff --git a/src/naming_screen.c b/src/naming_screen.c
-index deef7054a11e4793ebfdb5e2710f9fc056540546..aaa1704f005db1ab76a24c0fe3d29ccaced42db6 100644
+index deef7054a11e4793ebfdb5e2710f9fc056540546..8c4c154a0b68bec0ad82d7a6491680daa17c6614 100644
 --- a/src/naming_screen.c
 +++ b/src/naming_screen.c
-@@ -250,6 +250,9 @@ static void DummyGenderIcon(void);
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "data.h"
+ #include "keyboard_text.h"
+@@ -250,6 +253,9 @@ static void DummyGenderIcon(void);
  static void DrawGenderIcon(void);
  static void DeleteTextCharacter(void);
  static u8 GetTextEntryPosition(void);
@@ -2426,7 +2731,7 @@ index deef7054a11e4793ebfdb5e2710f9fc056540546..aaa1704f005db1ab76a24c0fe3d29cca
  static bool8 AddTextCharacter(void);
  static void BufferCharacter(u8 character);
  static void SaveInputText(void);
-@@ -723,6 +726,12 @@ static bool8 MainState_Exit(void)
+@@ -723,6 +729,12 @@ static bool8 MainState_Exit(void)
          SetMainCallback2(sNamingScreen->returnCallback);
          DestroyTask(FindTaskIdByFunc(Task_NamingScreen));
          FreeAllWindowBuffers();
@@ -2439,7 +2744,7 @@ index deef7054a11e4793ebfdb5e2710f9fc056540546..aaa1704f005db1ab76a24c0fe3d29cca
          FREE_AND_SET_NULL(sNamingScreen);
          RestoreHelpContext();
      }
-@@ -1468,11 +1477,74 @@ static bool8 (*const sKeyboardKeyHandlers[])(u8) =
+@@ -1468,11 +1480,96 @@ static bool8 (*const sKeyboardKeyHandlers[])(u8) =
      [KEY_ROLE_OK]        = KeyboardKeyHandler_OK,
  };
  
@@ -2455,9 +2760,31 @@ index deef7054a11e4793ebfdb5e2710f9fc056540546..aaa1704f005db1ab76a24c0fe3d29cca
 +{
 +    if (sNamingScreen == NULL || gMain.callback2 != CB2_NamingScreen || sNamingScreen->template == NULL)
 +        return FALSE;
-+    *title = sNamingScreen->template->title;
++    // A Pokémon's: its species before the title, as DrawMonTextEntryBox has it.
++    if (sNamingScreen->templateNum == NAMING_SCREEN_CAUGHT_MON || sNamingScreen->templateNum == NAMING_SCREEN_NICKNAME)
++    {
++        static u8 sCtrTitle[32];
++
++        StringCopy(sCtrTitle, gSpeciesNames[sNamingScreen->monSpecies]);
++        StringAppendN(sCtrTitle, sNamingScreen->template->title, 15);
++        *title = sCtrTitle;
++    }
++    else
++        *title = sNamingScreen->template->title;
 +    *text = sNamingScreen->textBuffer;
 +    *maxChars = sNamingScreen->template->maxChars;
++    return TRUE;
++}
++
++// Who is being named, for the card on the top screen (3ds_frlg_card.inc).
++bool8 CtrNaming_Subject(u8 *templateNum, u16 *species, u32 *personality, u8 *gender)
++{
++    if (sNamingScreen == NULL || gMain.callback2 != CB2_NamingScreen || sNamingScreen->template == NULL)
++        return FALSE;
++    *templateNum = sNamingScreen->templateNum;
++    *species = sNamingScreen->monSpecies;
++    *personality = sNamingScreen->monPersonality;
++    *gender = (u8)sNamingScreen->monGender;
 +    return TRUE;
 +}
 +

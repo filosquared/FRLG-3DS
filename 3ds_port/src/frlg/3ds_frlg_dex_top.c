@@ -59,24 +59,36 @@ static u32 Unlz(const void *src, void *dst, u32 capacity)
     return size;
 }
 
-/* A species' front picture as 64x64 RGBA5551 frames (0 = transparent). */
-static unsigned DecodePicture(u16 species, u16 *out)
+/* A 64x64 picture's frames (`frames` at most) from LZ77 4bpp tiles and an
+ * LZ77 palette, as RGBA5551 (0 = transparent); how many were there. Also
+ * the top screen's cards' (3ds_frlg_card.inc). */
+unsigned CtrFrlg_DecodePic(const void *lzTiles, const void *lzPal, u16 *out, unsigned frames)
 {
     static u8 tiles[2 * FRAME_BYTES];
     static u16 pal[16];
-    u32 size = Unlz(gMonFrontPicTable[species].data, tiles, sizeof(tiles));
+    u32 size = Unlz(lzTiles, tiles, sizeof(tiles));
+    unsigned have;
 
-    if (size < FRAME_BYTES || Unlz(gMonPaletteTable[species].data, pal, sizeof(pal)) != sizeof(pal))
+    if (size < FRAME_BYTES || Unlz(lzPal, pal, sizeof(pal)) != sizeof(pal))
         return 0;
-    for (unsigned y = 0; y < CTR_DEX_TOP_DIM; ++y)
-        for (unsigned x = 0; x < CTR_DEX_TOP_DIM; ++x)
-        {
-            unsigned tile = (y / 8) * 8 + x / 8;
-            u8 v = (tiles[tile * 32 + (y & 7) * 4 + (x & 7) / 2] >> ((x & 1) * 4)) & 15;
+    have = size / FRAME_BYTES;
+    if (have > frames) have = frames;
+    for (unsigned f = 0; f < have; ++f)
+        for (unsigned y = 0; y < CTR_DEX_TOP_DIM; ++y)
+            for (unsigned x = 0; x < CTR_DEX_TOP_DIM; ++x)
+            {
+                unsigned tile = f * 64 + (y / 8) * 8 + x / 8;
+                u8 v = (tiles[tile * 32 + (y & 7) * 4 + (x & 7) / 2] >> ((x & 1) * 4)) & 15;
 
-            out[y * CTR_DEX_TOP_DIM + x] = v ? CtrVideo_RGBA5551(pal[v]) : 0;
-        }
-    return 1;
+                out[f * CTR_DEX_TOP_DIM * CTR_DEX_TOP_DIM + y * CTR_DEX_TOP_DIM + x] = v ? CtrVideo_RGBA5551(pal[v]) : 0;
+            }
+    return have;
+}
+
+/* A species' front picture: one frame, as the device animates its own. */
+static unsigned DecodePicture(u16 species, u16 *out)
+{
+    return CtrFrlg_DecodePic(gMonFrontPicTable[species].data, gMonPaletteTable[species].data, out, 1);
 }
 
 /* A species' name in ASCII capitals (the window's font). */

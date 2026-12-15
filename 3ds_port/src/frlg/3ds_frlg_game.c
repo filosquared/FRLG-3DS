@@ -200,11 +200,15 @@ static bool WindowEmpty(u16 h, u16 v)
  * transitions), a scanline effect or weather drawn for the GBA screen keeps
  * the GBA picture, magnified.
  */
+bool8 CtrOption_WideField(void); /* 3ds_frlg_options.inc */
+
 static bool WideField(void)
 {
     u16 display = GetGpuReg(REG_OFFSET_DISPCNT);
     u8 weather;
 
+    /* WIDE FIELD off (the touch OPTIONS page): the GBA's view, magnified. */
+    if (!CtrOption_WideField()) return false;
     if (!CtrOverworld_FieldShown() || gMapHeader.mapLayout == NULL) return false;
     if (display & DISPCNT_OBJWIN_ON) return false;
     if ((display & DISPCNT_WIN0_ON)
