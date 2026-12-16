@@ -179,6 +179,26 @@ on SELECT.
   pick, left and right (or L and R) change pockets, A uses, SELECT registers
   and B or START closes.
 
+### Motion
+
+The touch screen moves the way a page with CSS transitions would
+(`3ds_frlg_motion.inc`), all at 60 frames a second with an ease-out curve:
+
+- **Screens**: a new screen (the Pokédex and its pages, the bag, the
+  options, the map, a message, the battle's moves) is mixed in over the old
+  one for 14 frames. Going deeper it slides in 20 pixels from the right and
+  the old one drifts left; going back the other way; between screens of the
+  same depth, or into and out of battle, it only cross-fades. Picking a
+  party card fades the buttons only, so the cards stay sharp.
+- **Buttons** sink, shed their shadow and darken over a few frames while
+  held, and come back up more slowly when let go.
+- **Cards**: a picked, swap or target card's colour fades in and out. A
+  card you drag follows your finger (kept over the cards); let go on another
+  and the two glide to their new places; anywhere else and it glides back.
+- **Numbers**: each card's HP bar and numbers count to a new value (a
+  different Pokémon in the slot, or a new maximum, shows at once), and so
+  does the money in the header.
+
 ### No help screen
 
 The game's help screen (L or R in the HELP button mode) is gone:

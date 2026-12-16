@@ -506,7 +506,7 @@ static void DrawDexButton(const View *v, u8 b)
     u8 buf[16];
     bool8 on = DexButtonOn(v, b);
 
-    LabelButton(DEX_SIDE_X, DEX_SIDE_Y(b), DEX_SIDE_W, DEX_SIDE_H, colours[b], on, on && v->dexPressed == b,
+    LabelButtonLevel(DEX_SIDE_X, DEX_SIDE_Y(b), DEX_SIDE_W, DEX_SIDE_H, colours[b], on, on ? v->press[b] : 0,
                 Ascii(label, buf, sizeof(buf)));
 }
 
@@ -572,7 +572,7 @@ static void DrawDexPageButton(const View *v, u8 b)
     static const char *const labels[DEXI_COUNT] = { "PREV", "NEXT", "CRY", "BACK" };
     u8 buf[8];
 
-    LabelButton(DEX_PAGE_BX(b), DEX_PAGE_BY, DEX_PAGE_BW, DEX_PAGE_BH, colours[b], TRUE, v->dexPressed == b,
+    LabelButtonLevel(DEX_PAGE_BX(b), DEX_PAGE_BY, DEX_PAGE_BW, DEX_PAGE_BH, colours[b], TRUE, v->press[b],
                 Ascii(labels[b], buf, sizeof(buf)));
 }
 
@@ -794,6 +794,7 @@ static bool8 RedrawDex(const View *a, const View *b)
     same.dexScroll = a->dexScroll;
     same.dexPressed = a->dexPressed;
     same.dexRowDown = a->dexRowDown;
+    memcpy(same.press, a->press, sizeof(same.press));
     if (memcmp(&same, a, sizeof(same)) != 0)
         return FALSE;
     if (b->dexPage == DEX_INFO)
@@ -801,7 +802,7 @@ static bool8 RedrawDex(const View *a, const View *b)
         if (a->dexCursor != b->dexCursor)
             return FALSE;
         for (int i = 0; i < DEXI_COUNT; ++i)
-            if ((a->dexPressed == i) != (b->dexPressed == i))
+            if (a->press[i] != b->press[i])
             {
                 Restore(DEXI_RECT(i));
                 DrawDexPageButton(b, i);
@@ -814,7 +815,7 @@ static bool8 RedrawDex(const View *a, const View *b)
         Dirty(DEX_LIST_X, DEX_LIST_Y, DEX_LIST_W, DEX_LIST_H);
     }
     for (int i = 0; i < DEXB_COUNT; ++i)
-        if ((a->dexPressed == i) != (b->dexPressed == i)
+        if (a->press[i] != b->press[i]
             || (i == DEXB_INFO && DexButtonOn(a, i) != DexButtonOn(b, i)))
         {
             Restore(DEXB_RECT(i));

@@ -499,15 +499,21 @@ static void Shadow(int x, int y, int w, int h, int r, int dy, int alpha)
  * rim, a light rim inside that, and a glossy face: light over the top half,
  * a step to the colour, darker towards the bottom. Dimmed when it can't be
  * pressed; sunk when pressed. The game's cursor: a white halo around it. */
-static void BattleButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down, bool8 ring)
+/* `level`, 0..16: how far it is pressed in, eased frame by frame (Motion):
+ * as CSS's :active with a transition, it sinks, shrinks a little, darkens
+ * and its shadow fades. */
+static void BattleButtonLevel(int x, int y, int w, int h, u16 colour, bool8 on, int level, bool8 ring)
 {
     int r = BATTLE_RADIUS;
     u16 c = on ? colour : Mix(colour, C_BATTLE_BOTTOM, 5, 8);
+    int inset = level / 7, shadow = 7 * (16 - level) / 16;
 
-    if (down)
-        y += 2;
-    else
-        Shadow(x, y, w, h, r, 3, 7);
+    x += inset;
+    w -= inset * 2;
+    h -= inset * 2;
+    y += inset + level / 9;
+    if (shadow > 0)
+        Shadow(x, y, w, h, r, 3 - level / 8, shadow);
     if (ring)
     {
         FlatBox(x - 4, y - 4, w + 8, h + 8, r + 4, C_RING_GLOW, 16);
@@ -515,11 +521,19 @@ static void BattleButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8
     }
     FlatBox(x, y, w, h, r, Mix(c, C_BLACK, 3, 5), 16);
     FlatBox(x + 1, y + 1, w - 2, h - 2, r - 1, Mix(c, C_WHITE, on ? 3 : 1, 5), 16);
-    if (down)
-        c = Mix(c, C_BLACK, 1, 5);
+    if (level)
+        c = Mix(c, C_BLACK, level, 80);
     SoftBox(x + 3, y + 3, w - 6, h - 6, r - 3, Mix(c, C_WHITE, 2, 5), Mix(c, C_WHITE, 1, 5), c,
             Mix(c, C_BLACK, 2, 7), 16);
 }
+
+static void BattleButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down, bool8 ring)
+{
+    BattleButtonLevel(x, y, w, h, colour, on, down ? 16 : 0, ring);
+}
+
+/* How far a label moves down with its button pressed `level` in. */
+#define PRESS_DY(level) ((level) / 7 + (level) / 9)
 
 /* Text after Black 2 and White 2's: white, with a dark outline and a shadow
  * under it, at 1 or 2 times the game's glyphs. Centred on cx. */
@@ -571,17 +585,22 @@ static void CardFace(int x, int y, int w, int h, u16 top, u16 bottom)
 
 /* A glossy button with a big outlined label, or a smaller one if it
  * doesn't fit. */
-static void LabelButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down, const u8 *label)
+static void LabelButtonLevel(int x, int y, int w, int h, u16 colour, bool8 on, int level, const u8 *label)
 {
     u16 fg = on ? C_WHITE : Mix(C_WHITE, C_BATTLE_BOTTOM, 1, 2);
     u16 outline = Mix(on ? colour : Mix(colour, C_BATTLE_BOTTOM, 5, 8), C_BLACK, 5, 8);
-    int dy = down ? 2 : 0;
+    int dy = PRESS_DY(level);
 
-    BattleButton(x, y, w, h, colour, on, down, FALSE);
+    BattleButtonLevel(x, y, w, h, colour, on, level, FALSE);
     if (h >= 34 && StrWidth(&sSmall, label) * 2 <= w - 24)
         DrawLabel(&sSmall, label, x + w / 2, y + (h - 24) / 2 + dy, 2, fg, outline);
     else
         DrawLabel(&sNormal, label, x + w / 2, y + (h - 14) / 2 + dy, 1, fg, outline);
+}
+
+static void LabelButton(int x, int y, int w, int h, u16 colour, bool8 on, bool8 down, const u8 *label)
+{
+    LabelButtonLevel(x, y, w, h, colour, on, down ? 16 : 0, label);
 }
 
 /* The battle's backdrop, made once: dark slate, lighter at the top, fine
@@ -667,9 +686,11 @@ static void Restore(int x, int y, int w, int h)
     Dirty(x, y, w, h);
 }
 
+static bool8 Transitioning(void); /* 3ds_frlg_motion.inc */
+
 static void SendDirty(void)
 {
-    if (sDirtyX0 < sDirtyX1 && sDirtyY0 < sDirtyY1)
+    if (sDirtyX0 < sDirtyX1 && sDirtyY0 < sDirtyY1 && !Transitioning())
         CtrBottom_BlitRect(sCanvas, sDirtyX0, sDirtyY0, sDirtyX1, sDirtyY1);
 }
 
@@ -686,6 +707,9 @@ typedef struct
     bool8 isEgg;
     u8 name[POKEMON_NAME_LENGTH + 1];
 } MonView;
+
+#define PRESS_SLOTS 8
+#define GLIDE_FRAMES 14
 
 typedef struct
 {
@@ -739,10 +763,18 @@ typedef struct
     bool8 partySwap;  /* SWITCH waits for the other card */
     s8 partyOver;     /* the card a dragged one would swap with, or -1 */
     s8 dragFrom;      /* the card dragged, or -1 */
+    s16 dragDX, dragDY; /* where it is drawn, from its place */
     s8 cardDown;      /* the card under the finger, or -1 */
     u8 partyPressed;  /* PB_* under the finger, or NO_ACTION */
+    /* Motion (3ds_frlg_motion.inc): how far each button of the screen is
+     * pressed in, each party card's highlight and how far it has faded in,
+     * and the frame of a swap's glide (GLIDE_FRAMES: none) */
+    u8 press[PRESS_SLOTS];
+    u8 cardLook[PARTY_SIZE], cardLevel[PARTY_SIZE];
+    u8 glideT;
     /* SCREEN_BAG */
     u8 bagPocket, bagPressed;
+    u8 bagOn;         /* the side buttons that work, a bit each */
     u16 bagCount, bagCursor;
     s32 bagScroll;
     s16 bagRowDown;
@@ -780,6 +812,17 @@ static void ReadPartyPick(View *v);
 static u8 CardLook(const View *v, int i);
 static void DrawPartyButton(u8 b, const View *v);
 static void Request(u8 action);
+/* Motion (3ds_frlg_motion.inc). */
+static void Animate(View *v);
+static void TransitionStart(const View *from, const View *to);
+static void TransitionFrame(void);
+static int GlideOffset(int i, int *dx, int *dy);
+static void EaseParty(View *v);
+static u32 EaseMoney(u32 money);
+static s16 sGlideFrom[PARTY_SIZE][2];
+static s8 sCardDragged = -1;
+static s16 sCardDragDX, sCardDragDY;
+static void GlideStart(int from, int to, int dragDX, int dragDY);
 /* The touch bag (3ds_frlg_bag.inc). */
 static bool8 sShowBag;
 static void ReadBag(View *v);
@@ -1293,6 +1336,8 @@ static void ReadView(View *v)
     memcpy(v->playerName, gSaveBlock2Ptr->playerName, PLAYER_NAME_LENGTH);
     v->playerName[PLAYER_NAME_LENGTH] = EOS;
     ReadParty(v);
+    EaseParty(v);
+    v->money = EaseMoney(v->money);
     if (FieldIsFree())
     {
         for (int a = 0; a < ACT_COUNT; ++a)
@@ -1615,11 +1660,15 @@ static void DrawCardIcon(int i, const MonView *m, u8 frame)
     DrawIcon(m, x + 3, y + 2, m->isEgg || m->hp == 0 ? 0 : frame);
 }
 
-static void DrawCard(int i, const MonView *m, u8 frame, u8 look)
+static void DrawCard(int i, const MonView *m, u8 frame, u8 look, u8 level)
 {
     int x = CARD_X(i), y = CARD_Y(i);
     u8 buf[16];
-    u16 top, bottom;
+    u16 top, bottom, toTop = 0, toBottom = 0;
+    int dx, dy;
+
+    if (GlideOffset(i, &dx, &dy))
+        x += dx, y += dy;
 
     if (m->species == SPECIES_NONE)
     {
@@ -1628,17 +1677,23 @@ static void DrawCard(int i, const MonView *m, u8 frame, u8 look)
         return;
     }
     if (look == CARD_LOOK_PICKED)
-        top = C565(0xFF, 0xF8, 0xD8), bottom = C565(0xF8, 0xCC, 0x58);
+        toTop = C565(0xFF, 0xF8, 0xD8), toBottom = C565(0xF8, 0xCC, 0x58);
     else if (look == CARD_LOOK_SWAP)
-        top = C565(0xFF, 0xE8, 0xB8), bottom = C565(0xF0, 0x98, 0x38);
+        toTop = C565(0xFF, 0xE8, 0xB8), toBottom = C565(0xF0, 0x98, 0x38);
     else if (look == CARD_LOOK_TARGET)
-        top = C565(0xE0, 0xFF, 0xE0), bottom = C565(0x88, 0xD8, 0x90);
+        toTop = C565(0xE0, 0xFF, 0xE0), toBottom = C565(0x88, 0xD8, 0x90);
     else if (look == CARD_LOOK_PRESSED)
-        top = C565(0xD8, 0xF0, 0xFF), bottom = C565(0x90, 0xC8, 0xF0);
-    else if (!m->isEgg && m->hp == 0)
+        toTop = C565(0xD8, 0xF0, 0xFF), toBottom = C565(0x90, 0xC8, 0xF0);
+    if (!m->isEgg && m->hp == 0)
         top = C565(0xFF, 0xE8, 0xE4), bottom = C565(0xE8, 0xB0, 0xA8);
     else
         top = C565(0xFF, 0xFF, 0xFF), bottom = C565(0xC8, 0xD4, 0xE0);
+    /* the highlight fades in and out (Motion) */
+    if (look != CARD_LOOK_NORMAL && level)
+    {
+        top = Mix(top, toTop, level, 16);
+        bottom = Mix(bottom, toBottom, level, 16);
+    }
     CardFace(x, y, CARD_W, CARD_H, top, bottom);
     /* the icon on a round plate */
     FlatBox(x + 4, y + 4, 30, 30, 15, Mix(bottom, C_CARD_RIM, 1, 5), 16);
@@ -1691,6 +1746,17 @@ static void DrawCard(int i, const MonView *m, u8 frame, u8 look)
     }
 }
 
+/* The party's cards; those gliding to a new place (a swap) over the rest. */
+static void DrawCards(const View *v)
+{
+    int dx, dy;
+
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < PARTY_SIZE; ++i)
+            if ((GlideOffset(i, &dx, &dy) != 0) == pass)
+                DrawCard(i, &v->party[i], v->iconFrame, v->cardLook[i], v->cardLevel[i]);
+}
+
 static const u8 *ButtonLabel(u8 action, const View *v)
 {
     switch (action)
@@ -1712,8 +1778,8 @@ static void DrawButton(u8 action, const View *v)
     };
     bool8 on = (v->enabled >> action) & 1;
 
-    LabelButton(BUTTON_X(action), BUTTON_Y(action), BUTTON_W, BUTTON_H, colours[action], on,
-                on && v->pressed == action, ButtonLabel(action, v));
+    LabelButtonLevel(BUTTON_X(action), BUTTON_Y(action), BUTTON_W, BUTTON_H, colours[action], on,
+                     on ? v->press[action] : 0, ButtonLabel(action, v));
 }
 
 static void DrawHeader(const View *v)
@@ -1776,7 +1842,7 @@ static u8 ActionLook(const View *v, int i)
     bool8 down = on && v->battlePressed == i;
     bool8 ring = on && i == v->actionCursor && !down;
 
-    return on | down << 1 | ring << 2;
+    return on | ring << 2 | (on ? v->press[i] : 0) << 3;
 }
 
 static void DrawAction(const View *v, int i)
@@ -1789,13 +1855,14 @@ static void DrawAction(const View *v, int i)
         bool8 on = v->battleWaiting;
         bool8 down = on && v->battlePressed == i;
         bool8 ring = on && i == v->actionCursor && !down;
+        int level = on ? v->press[i] : 0;
         const u8 *label = i == 0 ? Ascii("FIGHT", buf, sizeof(buf)) : i == 1 ? Ascii("BAG", buf, sizeof(buf))
                         : i == 2 ? gText_MenuPokemon : Ascii("RUN", buf, sizeof(buf));
         u16 fg = on ? C_WHITE : Mix(C_WHITE, C_BATTLE_BOTTOM, 1, 2);
         u16 outline = Mix(on ? colours[i] : Mix(colours[i], C_BATTLE_BOTTOM, 5, 8), C_BLACK, 5, 8);
-        int y = r->y + (down ? 2 : 0);
+        int y = r->y + PRESS_DY(level);
 
-        BattleButton(r->x, r->y, r->w, r->h, colours[i], on, down, ring);
+        BattleButtonLevel(r->x, r->y, r->w, r->h, colours[i], on, level, ring);
         if (i == 0)
             DrawLabel(&sNormal, label, r->x + r->w / 2, y + (r->h - 39) / 2, 3, fg, outline);
         else
@@ -1831,9 +1898,8 @@ static void DrawMove(const View *v, int i)
         colour = type < NUMBER_OF_MON_TYPES ? sTypeColours[type] : C_CANCEL;
         on = v->pp[i] != 0;
         down = v->battlePressed == i;
-        BattleButton(x, y, MOVE_W, MOVE_H, colour, on, down, i == v->moveCursor && !down);
-        if (down)
-            y += 2;
+        BattleButtonLevel(x, y, MOVE_W, MOVE_H, colour, on, v->press[i], i == v->moveCursor && !down);
+        y += PRESS_DY(v->press[i]);
         fg = on ? C_WHITE : Mix(C_WHITE, C_BATTLE_BOTTOM, 1, 2);
         outline = Mix(on ? colour : Mix(colour, C_BATTLE_BOTTOM, 5, 8), C_BLACK, 5, 8);
         /* The name, as large as fits; then the type in a tag and the PP. */
@@ -1873,10 +1939,10 @@ static void DrawBack(const View *v)
 {
     u8 buf[12];
 
-    BattleButton(BACK_X, BACK_Y, BACK_W, BACK_H, C_CANCEL, TRUE, v->battlePressed == BATTLE_BACK,
-                 v->moveCursor == BATTLE_BACK);
+    BattleButtonLevel(BACK_X, BACK_Y, BACK_W, BACK_H, C_CANCEL, TRUE, v->press[BATTLE_BACK],
+                      v->moveCursor == BATTLE_BACK && v->battlePressed != BATTLE_BACK);
     DrawLabel(&sNormal, Ascii("CANCEL", buf, sizeof(buf)), BACK_X + BACK_W / 2,
-              BACK_Y + (BACK_H - 26) / 2 + (v->battlePressed == BATTLE_BACK ? 2 : 0), 2, C_WHITE,
+              BACK_Y + (BACK_H - 26) / 2 + PRESS_DY(v->press[BATTLE_BACK]), 2, C_WHITE,
               Mix(C_CANCEL, C_BLACK, 5, 8));
 }
 
@@ -2117,7 +2183,7 @@ static void DrawMapButton(const View *v, u8 b)
     u8 buf[16];
     bool8 on = b != MAPB_REGION || v->regions > 1;
 
-    LabelButton(SIDE_X, sMapButtonY[b], SIDE_W, SIDE_H, colours[b], on, on && v->mapPressed == b,
+    LabelButtonLevel(SIDE_X, sMapButtonY[b], SIDE_W, SIDE_H, colours[b], on, on ? v->press[b] : 0,
                 Ascii(b == MAPB_REGION ? sRegionNames[v->region & 3] : labels[b], buf, sizeof(buf)));
 }
 
@@ -2613,8 +2679,7 @@ static void Draw(const View *v)
         DrawMap(v);
         return;
     }
-    for (int i = 0; i < PARTY_SIZE; ++i)
-        DrawCard(i, &v->party[i], v->iconFrame, CardLook(v, i));
+    DrawCards(v);
     if (v->partyPick >= 0)
         for (int b = 0; b < PB_COUNT; ++b)
             DrawPartyButton(b, v);
@@ -2817,6 +2882,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_dex.inc"
 #include "3ds_frlg_options.inc"
 #include "3ds_frlg_card.inc"
+#include "3ds_frlg_motion.inc"
 #include "3ds_frlg_party.inc"
 #include "3ds_frlg_bag.inc"
 
@@ -2953,6 +3019,7 @@ static void HandleTouch(View *v)
             sTouchForMessage = v->talking || sFrame - sTalkEndFrame < TALK_GRACE_FRAMES;
             sTouchStartX = input->touchX;
             sTouchStartY = input->touchY;
+            sCardDragging = FALSE;
         }
         sTouching = TRUE;
         sTouchX = input->touchX;
@@ -3052,7 +3119,7 @@ static u8 MoveLook(const View *v, int i)
 {
     bool8 down = v->battlePressed == i;
 
-    return down | (i == v->moveCursor && !down) << 1;
+    return down | (i == v->moveCursor && !down) << 1 | v->press[i] << 2;
 }
 
 /* Redraws only the parts of the screen whose look has changed since it was
@@ -3063,6 +3130,8 @@ static bool8 RedrawParts(void)
     const View *a = &sShown, *b = &sView;
     View same = sView;
 
+    /* the buttons' presses: compared by each screen's own parts */
+    memcpy(same.press, a->press, sizeof(same.press));
     if (sDirty || a->screen != b->screen || a->talking || b->talking || !a->inGame || !b->inGame)
         return FALSE;
     DirtyReset();
@@ -3086,6 +3155,11 @@ static bool8 RedrawParts(void)
         same.dragFrom = a->dragFrom;
         same.cardDown = a->cardDown;
         same.partyPressed = a->partyPressed;
+        memcpy(same.cardLook, a->cardLook, sizeof(same.cardLook));
+        memcpy(same.cardLevel, a->cardLevel, sizeof(same.cardLevel));
+        same.glideT = a->glideT;
+        same.dragDX = a->dragDX;
+        same.dragDY = a->dragDY;
         if (memcmp(&same, a, sizeof(same)) != 0 || (a->partyPick >= 0) != (b->partyPick >= 0))
             return FALSE;
         if (a->mapSec != b->mapSec || a->hours != b->hours || a->minutes != b->minutes || a->money != b->money)
@@ -3093,14 +3167,19 @@ static bool8 RedrawParts(void)
             Restore(0, 0, W, HEADER_H + 2);
             DrawHeader(b);
         }
-        for (int i = 0; i < PARTY_SIZE; ++i)
+        if (a->glideT != b->glideT || a->dragFrom >= 0 || b->dragFrom >= 0 || b->glideT < GLIDE_FRAMES)
         {
-            u8 was = CardLook(a, i), is = CardLook(b, i);
-
-            if (memcmp(&a->party[i], &b->party[i], sizeof(MonView)) != 0 || was != is)
+            /* a swap gliding: all the cards, the moving ones on top */
+            Restore(0, CARD_Y(0) - 4, W, CARDS_BOTTOM - CARD_Y(0) + 8);
+            DrawCards(b);
+        }
+        else for (int i = 0; i < PARTY_SIZE; ++i)
+        {
+            if (memcmp(&a->party[i], &b->party[i], sizeof(MonView)) != 0
+                || a->cardLook[i] != b->cardLook[i] || a->cardLevel[i] != b->cardLevel[i])
             {
                 Restore(CARD_RECT(i));
-                DrawCard(i, &b->party[i], b->iconFrame, is);
+                DrawCard(i, &b->party[i], b->iconFrame, b->cardLook[i], b->cardLevel[i]);
             }
             else if (a->iconFrame != b->iconFrame && b->party[i].species != SPECIES_NONE)
             {
@@ -3111,7 +3190,7 @@ static bool8 RedrawParts(void)
         if (b->partyPick >= 0)
         {
             for (int pb = 0; pb < PB_COUNT; ++pb)
-                if ((a->partyPressed == pb) != (b->partyPressed == pb) || (pb == PB_SWITCH && a->partySwap != b->partySwap))
+                if (a->press[pb] != b->press[pb] || (pb == PB_SWITCH && a->partySwap != b->partySwap))
                 {
                     Restore(BUTTON_RECT(pb));
                     DrawPartyButton(pb, b);
@@ -3122,7 +3201,7 @@ static bool8 RedrawParts(void)
         {
             bool8 onA = (a->enabled >> act) & 1, onB = (b->enabled >> act) & 1;
 
-            if (onA != onB || (onA && (a->pressed == act) != (b->pressed == act))
+            if (onA != onB || (onA && a->press[act] != b->press[act])
              || (act == ACT_PLAYER && memcmp(a->playerName, b->playerName, sizeof(a->playerName)) != 0))
             {
                 Restore(BUTTON_RECT(act));
@@ -3199,7 +3278,7 @@ static bool8 RedrawParts(void)
             DrawMapInfo(b);
         }
         for (int m = 0; m < MAPB_COUNT; ++m)
-            if ((a->mapPressed == m) != (b->mapPressed == m))
+            if (a->press[m] != b->press[m])
             {
                 Restore(MAPB_RECT(m));
                 DrawMapButton(b, m);
@@ -3227,6 +3306,7 @@ void CtrBottom_Frame(void)
 
     sBandMs = sBandDrawMs = sDrawMs = sBlitMs = 0;
     FrameBody();
+    TransitionFrame();
     CardFrame();
     ms = CtrPlatform_TickMs(CtrPlatform_Ticks() - start);
     if (ms > peak + 0.25f || ms > 8.0f)
@@ -3264,6 +3344,7 @@ static void FrameBody(void)
     ReadView(&sView);
     sView.skipping = sSkipping;
     HandleTouch(&sView);
+    Animate(&sView);
     if (!sDirty && memcmp(&sView, &sShown, sizeof(sView)) == 0)
         return;
     /* Only the message has changed (a letter printed, the arrow moved): it
@@ -3277,7 +3358,8 @@ static void FrameBody(void)
         {
             sShown = sView;
             DrawMessage(&sView);
-            CtrBottom_Blit(sCanvas, 0, W);
+            if (!Transitioning())
+                CtrBottom_Blit(sCanvas, 0, W);
             return;
         }
     }
@@ -3292,6 +3374,8 @@ static void FrameBody(void)
             return;
         }
     }
+    if (!sDirty)
+        TransitionStart(&sShown, &sView);
     sShown = sView;
     sDirty = FALSE;
     {
@@ -3299,7 +3383,8 @@ static void FrameBody(void)
 
         Draw(&sView);
         sDrawMs = CtrPlatform_TickMs(CtrPlatform_Ticks() - t0);
-        CtrBottom_Blit(sCanvas, 0, W);
+        if (!Transitioning())
+            CtrBottom_Blit(sCanvas, 0, W);
         CtrBottom_LastBlitTicks(&copy, &flush);
         sBlitMs = CtrPlatform_TickMs(copy + flush);
     }
@@ -3324,6 +3409,12 @@ void CtrBottom_SoftReset(void)
     sMapArtRegion = 0xFF;
     sPlayerIconReady = FALSE;
     sTouching = FALSE;
+    sCardDragging = FALSE;
+    sCardDragged = -1;
+    sGlideT = GLIDE_FRAMES;
+    sTransT = TRANS_FRAMES;
+    sMoneyReady = FALSE;
+    memset(sMonKey, 0, sizeof(sMonKey));
     sDirty = TRUE;
 }
 

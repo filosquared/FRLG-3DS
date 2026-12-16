@@ -23,6 +23,8 @@
 #define REQUEST_PARTY   0x20
 
 static s16 sTouchStartX, sTouchStartY;
+static bool8 sCardDragging;          /* a card follows the finger */
+static s16 sLastDragDX, sLastDragDY; /* where it was last drawn, from its place */
 static u8 sPartyRepeat;
 
 static s8 CardIndexAt(int x, int y)
@@ -192,14 +194,30 @@ static void PartyTouching(View *v, int x, int y)
 
     if (!v->partyOn)
         return;
-    /* A card dragged: the one it would swap with. */
-    if (from >= 0 && over >= 0 && over != from && PartySlotUsed(from) && PartySlotUsed(over))
+    /* A card dragged: it follows the finger (kept over the cards), and the
+     * one it would swap with lights up. */
+    if (from >= 0 && PartySlotUsed(from))
     {
-        v->partyOver = over;
-        v->dragFrom = from;
+        int dx = x - sTouchStartX, dy = y - sTouchStartY;
+
+        if (sCardDragging || dx * dx + dy * dy > 36)
+        {
+            int cx = CARD_X(from) + dx, cy = CARD_Y(from) + dy;
+
+            sCardDragging = TRUE;
+            if (cx < 2) cx = 2;
+            if (cx > W - CARD_W - 2) cx = W - CARD_W - 2;
+            if (cy < CARD_Y(0) - 2) cy = CARD_Y(0) - 2;
+            if (cy > CARDS_BOTTOM - CARD_H + 2) cy = CARDS_BOTTOM - CARD_H + 2;
+            v->dragFrom = from;
+            v->dragDX = sLastDragDX = cx - CARD_X(from);
+            v->dragDY = sLastDragDY = cy - CARD_Y(from);
+            if (over >= 0 && over != from && PartySlotUsed(over))
+                v->partyOver = over;
+        }
+        else if (over == from)
+            v->cardDown = from;
     }
-    else if (from >= 0 && over == from && PartySlotUsed(from))
-        v->cardDown = from;
     if (v->partyPick >= 0)
     {
         u8 b = PartyButtonAt(x, y);
@@ -217,11 +235,18 @@ static bool8 PartyReleased(const View *v, int x, int y)
 
     if (!v->partyOn || !gPlayerPartyCount)
         return FALSE;
-    /* Dragged from one card onto another: the two swap. */
-    if (from >= 0 && to >= 0 && from != to)
+    /* Dragged from one card onto another: the two swap, gliding to their
+     * places; dropped anywhere else, the card glides back. */
+    if (sCardDragging && from >= 0)
     {
-        if (PartySlotUsed(from) && PartySlotUsed(to))
+        sCardDragging = FALSE;
+        if (to >= 0 && to != from && PartySlotUsed(from) && PartySlotUsed(to))
+        {
             PartySwapMons(from, to);
+            GlideStart(from, to, sLastDragDX, sLastDragDY);
+        }
+        else
+            GlideStart(from, from, sLastDragDX, sLastDragDY);
         return TRUE;
     }
     if (v->partyPick >= 0)
@@ -237,7 +262,12 @@ static bool8 PartyReleased(const View *v, int x, int y)
         if (to >= 0 && PartySlotUsed(to))
         {
             if (sPartySwap && to != sPartyPick)
-                PartySwapMons(sPartyPick, to);
+            {
+                int was = sPartyPick;
+
+                PartySwapMons(was, to);
+                GlideStart(was, to, 0, 0);
+            }
             else if (to == sPartyPick)
             {
                 if (sPartySwap)
@@ -292,18 +322,20 @@ static void DrawPartyButton(u8 b, const View *v)
     };
     u8 buf[12];
     bool8 on = b == PB_SWITCH || b == PB_PREV || b == PB_NEXT ? gPlayerPartyCount > 1 : TRUE;
-    bool8 down = on && v->partyPressed == b;
+    int level = on ? v->press[b] : 0;
+    bool8 down = level >= 8;
     int x = BUTTON_X(b), y = BUTTON_Y(b);
 
     if (b == PB_SWITCH && v->partySwap)
     {
         /* waiting for the other card: lit, with a ring */
-        BattleButton(x + 3, y + 3, BUTTON_W - 6, BUTTON_H - 6, C565(0xF8, 0xC8, 0x40), TRUE, down, TRUE);
-        DrawLabel(&sSmall, Ascii("SWAP?", buf, sizeof(buf)), x + BUTTON_W / 2, y + (BUTTON_H - 24) / 2 + (down ? 2 : 0), 2,
+        BattleButtonLevel(x + 3, y + 3, BUTTON_W - 6, BUTTON_H - 6, C565(0xF8, 0xC8, 0x40), TRUE, level, TRUE);
+        DrawLabel(&sSmall, Ascii("SWAP?", buf, sizeof(buf)), x + BUTTON_W / 2, y + (BUTTON_H - 24) / 2 + PRESS_DY(level), 2,
                   C_WHITE, C565(0x70, 0x40, 0x08));
         return;
     }
-    LabelButton(x, y, BUTTON_W, BUTTON_H, colours[b], on, down, PartyButtonLabel(b, buf, sizeof(buf)));
+    (void)down;
+    LabelButtonLevel(x, y, BUTTON_W, BUTTON_H, colours[b], on, level, PartyButtonLabel(b, buf, sizeof(buf)));
 }
 
 /* ── The top card: the Pokémon picked, at large ── */

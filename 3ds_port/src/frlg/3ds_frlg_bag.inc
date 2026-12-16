@@ -350,6 +350,10 @@ static void ReadBag(View *v)
     v->bagHash = BagHash(sBagPocket);
     v->bagPressed = NO_ACTION;
     v->bagRowDown = -1;
+    v->bagOn = 0;
+    for (int b = 0; b < BAGB_COUNT; ++b)
+        if (BagButtonOn(b))
+            v->bagOn |= 1 << b;
     if (sRequest == REQUEST_BAG)
         v->bagPressed = sBagPendingAction == CTR_BAG_USE ? BAGB_USE : sBagPendingAction == CTR_BAG_GIVE ? BAGB_GIVE : BAGB_TOSS;
     v->iconFrame = 0;
@@ -566,9 +570,9 @@ static void DrawBagButton(const View *v, u8 b)
                       : v->bagCount && BagItem(v->bagPocket, v->bagCursor) == gSaveBlock1Ptr->registeredItem ? "UNSET"
                       : "SELECT";
     u8 buf[16];
-    bool8 on = BagButtonOn(b);
+    bool8 on = (v->bagOn >> b) & 1;
 
-    LabelButton(BAG_SIDE_X, BAG_SIDE_Y(b), BAG_SIDE_W, BAG_SIDE_H, colours[b], on, on && v->bagPressed == b,
+    LabelButtonLevel(BAG_SIDE_X, BAG_SIDE_Y(b), BAG_SIDE_W, BAG_SIDE_H, colours[b], on, on ? v->press[b] : 0,
                 Ascii(label, buf, sizeof(buf)));
 }
 
@@ -694,6 +698,7 @@ static bool8 RedrawBag(const View *a, const View *b)
     same.bagScroll = a->bagScroll;
     same.bagPressed = a->bagPressed;
     same.bagRowDown = a->bagRowDown;
+    memcpy(same.press, a->press, sizeof(same.press));
     if (memcmp(&same, a, sizeof(same)) != 0)
         return FALSE;
     if (a->bagCursor != b->bagCursor || a->bagScroll != b->bagScroll || a->bagRowDown != b->bagRowDown)
@@ -702,7 +707,7 @@ static bool8 RedrawBag(const View *a, const View *b)
         Dirty(BAG_LIST_X, BAG_LIST_Y, BAG_LIST_W, BAG_LIST_H);
     }
     for (int i = 0; i < BAGB_COUNT; ++i)
-        if ((a->bagPressed == i) != (b->bagPressed == i) || a->bagCursor != b->bagCursor)
+        if (a->press[i] != b->press[i] || a->bagCursor != b->bagCursor)
         {
             Restore(BAGB_RECT(i));
             DrawBagButton(b, i);

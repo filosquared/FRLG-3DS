@@ -46,6 +46,9 @@ controles) ele reutiliza para Kanto.
   quantidades numa lista que você arrasta, e o item grande na tela de cima
   com o que ele faz. USE, GIVE e TOSS vão direto à ação do jogo para aquele
   item; SELECT registra um item-chave.
+- **Movimento suave**: as telas de toque deslizam e aparecem suavemente, os
+  botões afundam ao toque, os cartões da equipe seguem o dedo e deslizam
+  até o lugar, e HP e dinheiro contam até o novo valor.
 - **Opções de toque**: OPTION mostra as opções do jogo em linhas que você
   toca, e as do port: EXP SHARE (quem lutou ganha toda a EXP, o resto da
   equipe metade), AUTO-RUN, FAST BATTLES e um botão para o campo largo.

@@ -2,6 +2,12 @@
 
 ## FRLG 3DS — unreleased
 
+- Smooth motion on the touch screen: screens slide and fade in with an
+  ease-out (deeper ones from the right, back out to the left; others
+  cross-fade), buttons sink and darken when pressed and spring back, a
+  picked card's highlight fades in and out, a dragged card follows your
+  finger and the two cards of a swap glide to their places, and the party's
+  HP and your money count to their new values.
 - No more help screen on L or R: the buttons do nothing in the field in
   the HELP button mode.
 - The party on the touch screen works: tap a Pokémon to pick it and the top
