@@ -899,6 +899,7 @@ static void ReadBox(View *v);
 static void DrawBox(const View *v);
 static void OpenBox(int partySlot);
 static void BoxResumeCheck(u8 returned, bool8 free);
+static bool8 sBoxFromPc;
 /* The item shortcuts (3ds_frlg_shortcuts.inc). */
 static void ReadShortcuts(View *v);
 static void DrawShortcuts(const View *v);
@@ -1470,6 +1471,17 @@ static void ReadView(View *v)
             }
         }
         return;
+    }
+    /* The touch boxes over Bill's PC's menu (3ds_frlg_box.inc): open while
+     * the field waits for them, whatever its menu shows. */
+    if (sShowBox && sBoxFromPc)
+    {
+        if (gMain.callback1 == CB1_Overworld && !QL_IS_PLAYBACK_STATE)
+        {
+            ReadBox(v);
+            return;
+        }
+        sShowBox = FALSE;
     }
     {
         const struct Window *win = MessageWindow();
@@ -3624,6 +3636,7 @@ void CtrBottom_SoftReset(void)
     sShowOptions = FALSE;
     sShowBag = FALSE;
     sShowBox = FALSE;
+    sBoxFromPc = FALSE;
     sPartyPick = -1;
     sPartySwap = FALSE;
     sPartyShown = FALSE;

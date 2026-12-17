@@ -18,7 +18,13 @@
  * taken out, its HP).
  *
  * GAME PC opens the game's own boxes (items, marks, release, the wallpaper
- * and the names), coming back here after. The game's buttons are held while
+ * and the names), coming back here after.
+ *
+ * Bill's PC opens them too (pokemon_storage_system_menu.c): WITHDRAW,
+ * DEPOSIT and MOVE POKéMON open the touch boxes over its menu, which waits
+ * for them (CtrBox_PcState), the pick on the party for DEPOSIT. CLOSE goes
+ * back to the menu; GAME PC there goes into the game's boxes as the option
+ * chosen would have. The game's buttons are held while
  * it is open: the +Control Pad moves the pick, L and R change boxes, A takes
  * up or puts down, B puts back or closes and START closes.
  */
@@ -61,6 +67,9 @@ static bool8 sBoxTouching, sBoxDragging;
 static s16 sBoxDownX, sBoxDownY, sBoxLastX, sBoxLastY;
 static u8 sBoxDownSlot, sBoxRepeat, sBoxToast;
 static s16 sBoxHover;
+/* Opened by Bill's PC (sBoxFromPc): how they closed (CTR_BOX_PC_*), for
+ * its menu. */
+static u8 sBoxPcResult;
 static u16 sBoxToastFrames;
 
 /* ── The places ── */
@@ -214,6 +223,23 @@ static void OpenBox(int partySlot)
     PlaySE(SE_PC_LOGIN);
 }
 
+void CtrBox_OpenFromPc(u8 option)
+{
+    OpenBox(-1);
+    if (option == 1) /* DEPOSIT: the pick on the party */
+        sBoxCursor = BOX_PARTY_SLOT;
+    sBoxFromPc = TRUE;
+    sBoxPcResult = CTR_BOX_PC_CLOSED;
+}
+
+u8 CtrBox_PcState(void)
+{
+    if (sBoxFromPc && sShowBox)
+        return CTR_BOX_PC_OPEN;
+    sBoxFromPc = FALSE;
+    return sBoxPcResult;
+}
+
 static void CloseBox(void)
 {
     sShowBox = FALSE;
@@ -320,8 +346,13 @@ static void BoxButton(u8 b)
         break;
     case BOXB_PC:
         CloseBox();
-        sBoxResume = TRUE;
-        Request(REQUEST_BOXES);
+        if (sBoxFromPc)
+            sBoxPcResult = CTR_BOX_PC_GAME; /* the PC's menu goes in */
+        else
+        {
+            sBoxResume = TRUE;
+            Request(REQUEST_BOXES);
+        }
         break;
     case BOXB_CLOSE:
         PlaySE(SE_PC_OFF);
@@ -481,6 +512,9 @@ static void ReadBox(View *v)
     if (sBoxToastFrames && --sBoxToastFrames == 0)
         sBoxToast = BOX_TOAST_NONE;
     v->screen = SCREEN_BOX;
+    /* over Bill's PC: its menu's text waits under the boxes */
+    v->talking = FALSE;
+    v->messageHash = 0;
     v->boxNum = sBoxNum;
     v->boxCursor = sBoxCursor;
     v->boxHeldBox = sBoxHeldBox;

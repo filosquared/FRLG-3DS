@@ -179,7 +179,12 @@ level, and on the right its types, nature, HP, stats, moves with their PP
     release, wallpaper and names) on the same box (`0x50`:
     `pokemon_storage_system_menu.c`'s `CtrPokeStorage_OpenFromField`,
     whose exit goes back to the field), and the touch boxes come back
-    once it closes.
+    once it closes. Bill's PC in a Pokémon Center opens them too: WITHDRAW,
+    DEPOSIT and MOVE POKéMON open the touch boxes over its menu (the pick
+    on the party for DEPOSIT; `pokemon_storage_system_menu.c`'s
+    `STATE_CTR_TOUCH_BOXES` waits on `CtrBox_OpenFromPc` and
+    `CtrBox_PcState`). CLOSE goes back to the menu; GAME PC there goes into
+    the game's boxes for the option chosen. MOVE ITEMS is the game's own.
   - **RELEARN** opens the move relearner for the Pokémon picked (`0x60`
     and the slot: `learn_move.c`'s `CtrMoveRelearner_OpenFromField`), free,
     when it has moves to remember; it says how many. The relearner loads
