@@ -37,6 +37,7 @@
 #include "3ds_audio.h"
 #include "3ds_log.h"
 #include "3ds_bottom.h"
+#include "3ds_frlg_cable.h"
 
 #include <stdio.h>
 
@@ -345,6 +346,11 @@ void CtrGame_WaitFrame(void)
 
     if (sFrames < 4)
         CtrLog_Write(CTR_LOG_GAME, "frame %lu: game reached VBlank wait", (unsigned long)sFrames);
+    /* The answer to the frame's first link transfer, and the rest of its
+     * transfers: the other emulator ran its frame while this one ran. */
+    CtrCable_FrameEnd();
+    /* The save's small writes this frame, to the file in one go. */
+    Port_FlushFlash();
     CtrPlatform_SetBattleScene(gMain.inBattle);
     CtrPlatform_EndFrame();
     if (!CtrPlatform_BeginFrame())
@@ -354,6 +360,9 @@ void CtrGame_WaitFrame(void)
     }
     /* After input is scanned, before the game reads its keys: a tap becomes
      * a request the field takes when it next reads input. */
+    /* The link cable's first transfer for this frame (after the VBlank's
+     * LinkVSync started it). */
+    CtrCable_Frame();
     CtrBottom_Frame();
     CtrFrlgDexTop_Frame();
     /* Every five seconds, the active tasks: when a scene hangs, these say

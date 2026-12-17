@@ -429,6 +429,56 @@ Pokémon shown using the move is the first that could learn it, or else the
 first in the party. It is always on (the Emerald build has the same feature
 as an option).
 
+## Trading with a friend on an emulator
+
+The Cable Club works with a friend playing the original GBA game in
+[VisualBoyAdvance-M](https://visualboyadvance-m.org/) 2.2 on a computer on
+the same Wi-Fi. The 3DS stands in for one GBA and the link cable runs over
+the network, in VBA-M's own link protocol (TCP port 5738). The 3DS is
+always the first GBA of the cable (player 1); the computer is the second.
+
+1. On the computer, in VBA-M, before talking to anyone: Options → Link →
+   Type → **Cable**, and turn off Emulation → **Pause when inactive**, so
+   the game keeps running while VBA-M's window isn't in front.
+2. Both of you go to a Pokémon Center's 2F and talk to the Cable Club's
+   right receptionist (the Direct Corner), and choose TRADE CENTER, or
+   COLOSSEUM for a battle. As soon as the 3DS's game opens the link, the
+   touch screen shows a **CABLE** chip: amber WAITING with the 3DS's address (for example
+   192.168.1.42), green LINKED when the computer joins, red NO WI-FI if the
+   3DS has no network.
+3. In VBA-M: Options → Link → **Start Network Link...**, choose **Client**,
+   2 players, and type the address the chip shows (port 5738).
+4. Your friend talks to the same receptionist and both of you answer the
+   questions; the link is made and you go in together.
+
+Expect the link to run slower than the game does alone: every transfer is a
+round trip over Wi-Fi, nine a frame. A busy network, or VBA-M pausing,
+gives a communication error and the game takes both of you back to the
+counter, as a pulled cable would. The 3DS stops listening 30 seconds after
+the game closes the link.
+
+Notes:
+
+- **Only the original game in VBA-M** links; another 3DS running this port
+  doesn't (one of the two has to be the second GBA), nor emulators with a
+  network link of their own.
+- **The link save** writes a whole flash sector a byte at a time while the
+  other GBA waits on each frame. The port gathers a frame's small writes
+  into one file write (`Port_FlushFlash`, `3ds_compat.c`), and while linked
+  writes the save file on a thread of its own (`CtrFs_WriteLater`,
+  `3ds_fs.c`), so the frame doesn't stall on the SD card.
+- **How it works** (`3ds_frlg_cable.c`, `3ds_frlg_cable_net.c`): the GBA's
+  serial registers are memory the port reads after each frame. A frame's
+  first transfer is sent before the game runs it (or already at the end of
+  the last one), and its answer and the other eight are taken when the
+  frame is done, telling VBA-M how many GBA cycles passed so its game keeps
+  time with this one. The serial and timer 3 interrupts are called as the
+  GBA would. VBA-M waits only about 50 ms for the next transfer before it
+  runs on alone, so a long frame (a map loading) is the weak spot.
+- Tested in Azahar against VBA-M 2.2.3: a trade from linking up to both
+  games saving, and the traded Pokémon in the party after a restart. Not
+  tried on a real 3DS yet.
+
 ## Fixes for the port
 
 Places where FireRed relies on GBA behaviour that the port does not have, all
@@ -453,7 +503,7 @@ no harm, on the 3DS they fault.
 - **The region map** reads its cursor and its icons' sprites before they
   exist: a place name drawn as it opens, icons hidden before their task makes
   them. Those are skipped (`region_map.c`).
-- **No wireless adapter**: `InitRFU` is skipped and
+- **No wireless adapter** (the cable works, see above): `InitRFU` is skipped and
   `IsWirelessAdapterConnected` returns FALSE (`main.c`, `link.c`). Every
   Pokémon Center's 1F looks for wireless players when it loads
   (`CableClub_OnResume` → `InitUnionRoom`), which read the adapter's NULL

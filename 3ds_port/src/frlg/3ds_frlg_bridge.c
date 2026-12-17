@@ -85,11 +85,12 @@ void SoftReset(u32 flags)
 }
 
 /*
- * Nothing to flush: Port_WriteFlash commits each sector to the file as the
- * game writes it (3ds_compat.c).
+ * Port_WriteFlash commits each sector to the file as the game writes it;
+ * only small writes wait for the end of the frame (3ds_compat.c).
  */
 void Platform_StoreSaveFile(void)
 {
+    Port_FlushFlash();
 }
 
 void Platform_ReadFlash(u16 sector, u32 offset, void *dest, u32 size)

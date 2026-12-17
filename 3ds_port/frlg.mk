@@ -79,7 +79,7 @@ LIBS := -lcitro2d -lcitro3d -lctru -lm
 NATIVE_SRCS := src/main_3ds.c src/3ds_log.c src/3ds_platform.c src/3ds_input.c src/3ds_input_decode.c \
 	src/3ds_fs.c src/3ds_audio.c src/3ds_data.c src/3ds_pak.c src/3ds_settings.c src/3ds_prof.c \
 	src/3ds_gpumem.c src/3ds_scenario.c src/3ds_video.c src/3ds_video_decode.c \
-	src/3ds_bottom_screen.c src/3ds_dex_top.c src/frlg/3ds_frlg_native.c
+	src/3ds_bottom_screen.c src/3ds_dex_top.c src/frlg/3ds_frlg_native.c src/frlg/3ds_frlg_cable_net.c
 NATIVE_OBJS := $(patsubst src/%.c,$(BUILD)/native/%.o,$(NATIVE_SRCS))
 
 # ── Game translation units: pokefirered, compiled for the ARM11 ─────────────
@@ -121,7 +121,7 @@ GAME_SONG_OBJS := $(patsubst $(ROOT)/%.s,$(BUILD)/root/%.o,$(GAME_SONG_SRCS))
 # The port's game-side bridge: game headers, no libctru.
 BRIDGE_SRCS := src/3ds_compat.c src/3ds_script_loader.c src/3ds_sound.c \
 	src/frlg/3ds_frlg_game.c src/frlg/3ds_frlg_bridge.c \
-	src/frlg/3ds_frlg_bottom.c src/frlg/3ds_frlg_dex_top.c
+	src/frlg/3ds_frlg_bottom.c src/frlg/3ds_frlg_dex_top.c src/frlg/3ds_frlg_cable.c
 BRIDGE_OBJS := $(patsubst src/%.c,$(BUILD)/bridge/%.o,$(BRIDGE_SRCS))
 SOUND_WRAPPED := m4aSoundVSync m4aSoundMain m4aSoundInit m4aSoundMode m4aSoundVSyncOn m4aSoundVSyncOff \
 	m4aSongNumStart m4aSongNumStartOrChange m4aSongNumStartOrContinue m4aSongNumStop m4aSongNumContinue \

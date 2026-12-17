@@ -109,6 +109,14 @@ bool CtrFs_Init(void);
 void CtrFs_Shutdown(void);
 FILE *CtrFs_OpenAsset(const char *relativePath);
 FILE *CtrFs_OpenData(const char *relativePath, const char *mode);
+/*
+ * A file write done on a thread of its own, so the game does not wait on the
+ * SD card: `write` is called there with a copy of the bytes, the writes in
+ * the order given. CtrFs_WaitWrites returns once all are done.
+ */
+typedef void (*CtrFsWriteFn)(uint32_t offset, const void *data, uint32_t size);
+void CtrFs_WriteLater(CtrFsWriteFn write, uint32_t offset, const void *data, uint32_t size);
+void CtrFs_WaitWrites(void);
 
 /* The port's own settings (settings.txt on the SD card, see 3ds_settings.c). */
 void CtrSettings_Load(void);

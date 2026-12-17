@@ -33,7 +33,7 @@ saving, input) it reuses for Kanto.
 | :--- | :--- |
 | **Tested in Azahar** | Intro, title screen, new game (Oak's speech, naming), Pallet Town, Oak's lab, choosing a starter, the first rival battle, wild battles, saving and CONTINUE, the START menu and the screens it opens (party, Bag, trainer card, save, options), the Fly map, Surf. |
 | **Not tested yet** | Everything past Oak's lab: Viridian City onwards, gyms, the Sevii Islands, the post-game. Real 3DS hardware. |
-| **Not available** | Wireless play (Union Room, trades and link battles: the game is told there is no adapter), languages other than English, the Emerald build's options pages, voxel world, day/night and follower Pokémon. |
+| **Not available** | Wireless play (the Union Room: the game is told there is no adapter; trades go over the link cable), languages other than English, the Emerald build's options pages, voxel world, day/night and follower Pokémon. |
 
 ## Features
 
@@ -41,6 +41,7 @@ saving, input) it reuses for Kanto.
 | :--- | :--- |
 | **Native 3DS homebrew** | The decompiled game compiled for the ARM11, with libctru, Citro2D and Citro3D. The field fills the whole top screen at its real size, 25×15 tiles instead of 15×10; other screens are the GBA picture scaled up. |
 | **Touch panel in place of the START menu** | The bottom screen shows the place name, play time and money, your party (icon, level, HP and status), and buttons for POKéDEX, MAP, BAG, your trainer card, SAVE and OPTION. Buttons are greyed out when the menu could not be opened. |
+| **Link cable over Wi-Fi** | Trade and battle in the Cable Club with a friend playing the original GBA game in VisualBoyAdvance-M on the same Wi-Fi: the touch screen shows the 3DS's address to type into VBA-M. See [docs/FRLG.md](docs/FRLG.md#trading-with-a-friend-on-an-emulator). |
 | **Touch party** | Tap a Pokémon to pick it: the top screen shows it at large with its types, HP, stats, nature, ability, held item and moves. Drag a card onto another to swap them, or use SWITCH; SUMMARY and PARTY open the game's own screens on it. |
 | **Touch bag** | BAG opens your pockets on the touch screen: items with their icons and counts in a list you drag or flick, and the item at large on the top screen with what it does. USE, GIVE and TOSS go straight to the game's own action for that item; SELECT registers a key item. |
 | **Smooth motion** | Touch screens slide and fade in, buttons sink when pressed, dragged party cards follow your finger and glide into place, and HP and money count to their new values. |

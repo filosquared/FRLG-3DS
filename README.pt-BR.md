@@ -70,7 +70,12 @@ controles) ele reutiliza para Kanto.
   Strength, Surf, Rock Smash e Waterfall funcionam no mapa, e Fly e Flash
   aparecem no menu da equipe.
 
-Ainda não há: jogo sem fio, outros idiomas, as opções,
+- **Cabo de link pelo Wi-Fi**: troque e batalhe no Cable Club com um amigo
+  jogando o jogo original de GBA no VisualBoyAdvance-M, no mesmo Wi-Fi. A
+  tela de toque mostra o endereço do 3DS para digitar no VBA-M (Options →
+  Link → Start Network Link → Client, com Link → Type → Cable).
+
+Ainda não há: jogo sem fio (Union Room), outros idiomas, as opções,
 o mundo voxel, dia/noite e Pokémon seguidores da versão Emerald.
 
 ## Sem download: você mesmo compila

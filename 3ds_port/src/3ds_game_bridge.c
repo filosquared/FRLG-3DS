@@ -10,6 +10,7 @@
 #endif
 #include "siirtc.h"
 #include "gba/flash_internal.h"
+#include "port_platform.h"
 
 static time_t sClockOffset;
 static u8 sRtcStatus = SIIRTCINFO_24HOUR;
@@ -169,12 +170,12 @@ void Platform_SetAlarm(u8 *alarmData)
 }
 
 /*
- * Nothing to flush: Port_WriteFlash commits each sector to the file as the game
- * writes it, so the save on SD is already current by the time a save finishes.
- * save.c only calls this outside the port bridge anyway.
+ * Port_WriteFlash commits each sector to the file as the game writes it;
+ * only small writes wait for the end of the frame (3ds_compat.c).
  */
 void Platform_StoreSaveFile(void)
 {
+    Port_FlushFlash();
 }
 
 void Platform_ReadFlash(u16 sector, u32 offset, u8 *dest, u32 size)

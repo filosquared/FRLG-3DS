@@ -466,12 +466,54 @@ bool Port_SaveIsAvailable(void)
     return sSaveAvailable;
 }
 
+/*
+ * Small writes wait in the mirror for the end of the frame. A link save
+ * (save.c's HandleReplaceSector, after a trade) programs its last sector
+ * one byte at a time, 4080 of them in one go: a file opened and closed for
+ * each took minutes, and the other GBA gave up on the link meanwhile. The
+ * range they touch goes to the file at once, at the end of the frame.
+ */
+#define FLASH_SMALL_WRITE 64
+
+static u32 sPendingLo, sPendingHi; /* [lo, hi) of FLASH_BASE; empty when equal */
+
+/*
+ * While a link is up the other GBA cannot wait while a sector goes to the
+ * card (tens of milliseconds each, several a frame in a link save): the
+ * writes then go to the file on a thread of their own, in order, and the
+ * game carries on from the mirror. A failed write is only logged then.
+ */
+static bool sSaveInBackground;
+
+static u16 WriteFlashFile(u32 offset, const void *data, u32 size);
+static void WriteFlashFileLater(uint32_t offset, const void *data, uint32_t size);
+
+void Port_SetSaveInBackground(bool on)
+{
+    if (sSaveInBackground == on)
+        return;
+    /* Back to writing here: what the thread still has goes first. */
+    Port_FlushFlash();
+    if (!on)
+        CtrFs_WaitWrites();
+    sSaveInBackground = on;
+}
+
+void Port_FlushFlash(void)
+{
+    u32 lo = sPendingLo, hi = sPendingHi;
+
+    if (lo >= hi)
+        return;
+    sPendingLo = sPendingHi = 0;
+    if (sSaveInBackground)
+        CtrFs_WriteLater(WriteFlashFileLater, lo, FLASH_BASE + lo, hi - lo);
+    else
+        WriteFlashFile(lo, FLASH_BASE + lo, hi - lo);
+}
+
 u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
 {
-    FILE *file;
-    long fileSize;
-    bool ok;
-
     if (!sSaveAvailable || data == NULL || offset > sizeof(FLASH_BASE)
      || size > sizeof(FLASH_BASE) - offset)
         return 1;
@@ -481,6 +523,54 @@ u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
         memmove(FLASH_BASE + offset, data, size);
         return 0;
     }
+    if (size <= FLASH_SMALL_WRITE)
+    {
+        static bool registered;
+
+        if (!registered)
+        {
+            atexit(Port_FlushFlash);
+            registered = true;
+        }
+        memmove(FLASH_BASE + offset, data, size);
+        if (sPendingLo >= sPendingHi)
+        {
+            sPendingLo = offset;
+            sPendingHi = offset + size;
+        }
+        else
+        {
+            if (offset < sPendingLo)
+                sPendingLo = offset;
+            if (offset + size > sPendingHi)
+                sPendingHi = offset + size;
+        }
+        return 0;
+    }
+    /* In the order the game wrote them. */
+    Port_FlushFlash();
+    if (sSaveInBackground)
+    {
+        memmove(FLASH_BASE + offset, data, size);
+        CtrFs_WriteLater(WriteFlashFileLater, offset, data, size);
+        return 0;
+    }
+    if (WriteFlashFile(offset, data, size) != 0)
+        return 1;
+    memmove(FLASH_BASE + offset, data, size);
+    return 0;
+}
+
+static void WriteFlashFileLater(uint32_t offset, const void *data, uint32_t size)
+{
+    WriteFlashFile(offset, data, size);
+}
+
+static u16 WriteFlashFile(u32 offset, const void *data, u32 size)
+{
+    FILE *file;
+    long fileSize;
+    bool ok;
 
     file = fopen(CTR_SAVE_PATH, "r+b");
     if (file == NULL && errno == ENOENT)
@@ -509,7 +599,6 @@ u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
     if (!ok)
         goto fail;
 
-    memmove(FLASH_BASE + offset, data, size);
     return 0;
 
 fail:

@@ -1304,6 +1304,8 @@ void CtrGame_WaitFrame(void)
     /* Before the frame is drawn: the copies made this frame get theirs. */
     CtrSprites_Track();
     CtrCycle_Frame();
+    /* The save's small writes this frame, to the file in one go. */
+    Port_FlushFlash();
     CtrPlatform_EndFrame();
     /* What the frame just shown was decides the game's next fade step. */
     HoldFieldFade();

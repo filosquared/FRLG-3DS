@@ -51,6 +51,7 @@
 #include "text.h"
 #include "naming_screen.h"
 #include "3ds_bottom.h"
+#include "3ds_frlg_cable.h"
 #include "3ds_input.h"
 #include "3ds_platform.h"
 #include "3ds_log.h"
@@ -755,6 +756,8 @@ typedef struct
     u16 hours;
     u8 minutes;
     u32 money;
+    u8 cable;         /* the network link cable (enum CtrCableState) */
+    u32 cableIp;      /* this console's address, to type into the emulator */
     u8 playerName[PLAYER_NAME_LENGTH + 1];
     MonView party[PARTY_SIZE];
     u8 enabled;  /* a bit per ACT_*: the menu would list it now (ACT_POKEMON:
@@ -1347,6 +1350,8 @@ static void ReadView(View *v)
     v->partyPick = v->partyOver = v->dragFrom = v->cardDown = -1;
     v->partyPressed = NO_ACTION;
     sPartyShown = FALSE;
+    v->cable = CtrCable_State();
+    v->cableIp = CtrCable_Address();
     if (ReadKeyboard(v))
         return;
     /* Oak's speech, before the game is under way: only its messages. */
@@ -1819,6 +1824,38 @@ static void DrawButton(u8 action, const View *v)
                      on ? v->press[action] : 0, ButtonLabel(action, v));
 }
 
+/* The network link cable: its state, and this console's address for the
+ * other player to type into VBA-M (Link > Start Network > Client). Its
+ * right edge is returned. */
+static int DrawCableChip(const View *v, int x, int y, int w, int h)
+{
+    static const char *const states[] = { "", "CABLE: WAITING", "CABLE: LINKED", "CABLE: NO WI-FI" };
+    u16 colour = v->cable == CTR_CABLE_LINKED ? C_POKEMON : v->cable == CTR_CABLE_WAITING ? C565(0xE0, 0x90, 0x20) : C_FIGHT;
+    u8 buf[32];
+    char ip[20];
+    int tx;
+
+    FlatBox(x, y, w, h, h / 2, C565(0x10, 0x16, 0x20), 16);
+    FlatBox(x + 2, y + 2, w - 4, h - 4, (h - 4) / 2, Mix(colour, C_BLACK, 6, 16), 16);
+    snprintf(ip, sizeof(ip), "%lu.%lu.%lu.%lu", (unsigned long)(v->cableIp & 0xFF),
+             (unsigned long)((v->cableIp >> 8) & 0xFF), (unsigned long)((v->cableIp >> 16) & 0xFF),
+             (unsigned long)(v->cableIp >> 24));
+    if (h >= 28)
+    {
+        /* two lines: the state (without "CABLE: "), the address under it */
+        DrawStrCentred(&sSmall, Ascii(states[v->cable < 4 ? v->cable : 0] + 7, buf, sizeof(buf)), x + w / 2, y + h / 2 - 13,
+                       C_WHITE, C_BLACK);
+        if (v->cableIp)
+            DrawStrCentred(&sSmall, Ascii(ip, buf, sizeof(buf)), x + w / 2, y + h / 2 + 1, C565(0xFF, 0xF0, 0xB0), C_BLACK);
+        return x + w;
+    }
+    tx = DrawStr(&sSmall, Ascii(states[v->cable < 4 ? v->cable : 0], buf, sizeof(buf)), x + 8, y + (h - 12) / 2,
+                 C_WHITE, C_BLACK);
+    if (v->cableIp)
+        DrawStr(&sSmall, Ascii(ip, buf, sizeof(buf)), tx + 8, y + (h - 12) / 2, C565(0xFF, 0xF0, 0xB0), C_BLACK);
+    return x + w;
+}
+
 static void DrawHeader(const View *v)
 {
     u8 name[32], buf[16];
@@ -1828,10 +1865,15 @@ static void DrawHeader(const View *v)
             C565(0x1C, 0x22, 0x2C), 16);
     FillRect(0, HEADER_H - 1, W, 1, C565(0x68, 0x80, 0x98));
     FlatBox(0, HEADER_H, W, 2, 0, C_BLACK, 6);
-    GetMapName(name, v->mapSec, 0);
-    x = DrawStr(&sNormal, name, 8, 5, C_WHITE, C_WHITE_SHADOW);
+    if (v->cable != CTR_CABLE_OFF)
+        x = DrawCableChip(v, 4, 2, 200, HEADER_H - 4);
+    else
+    {
+        GetMapName(name, v->mapSec, 0);
+        x = DrawStr(&sNormal, name, 8, 5, C_WHITE, C_WHITE_SHADOW);
+    }
     /* The name opens the map, outside a battle. */
-    if (v->screen == SCREEN_FIELD || v->screen == SCREEN_MAP)
+    if (v->cable == CTR_CABLE_OFF && (v->screen == SCREEN_FIELD || v->screen == SCREEN_MAP))
     {
         bool8 open = v->screen == SCREEN_MAP;
 
@@ -2644,6 +2686,11 @@ static void DrawMessage(const View *v)
     DrawBattleBackdrop();
     DrawPage(win, 6, 6, W - 12, SKIP_Y - 12);
     DrawSkip(v->skipping, v->skipDown);
+    /* the link cable, while the Cable Club talks: left of SKIP, two lines */
+    if (v->cable != CTR_CABLE_OFF)
+    {
+        DrawCableChip(v, 3, SKIP_Y, SKIP_X - 6, SKIP_H);
+    }
 }
 
 /* In a battle: the text box at the top, over the buttons. */

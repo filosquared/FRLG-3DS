@@ -2,6 +2,16 @@
 
 ## FRLG 3DS — unreleased
 
+- Trades and link battles with a friend on an emulator: the Cable Club's
+  link cable runs over Wi-Fi to VisualBoyAdvance-M 2.2 playing the original
+  GBA game (Options → Link → Type → Cable, then Start Network Link, Client,
+  the 3DS's address). A CABLE chip on the touch screen shows WAITING with
+  the address to type, LINKED, or NO WI-FI. The link runs slower than the
+  game alone.
+- Saving gathers a frame's small writes into one write to the save file,
+  and while linked the save is written on a thread of its own, so the link
+  save no longer takes minutes. Emerald's save goes the same way.
+
 - Smooth motion on the touch screen: screens slide and fade in with an
   ease-out (deeper ones from the right, back out to the left; others
   cross-fade), buttons sink and darken when pressed and spring back, a
