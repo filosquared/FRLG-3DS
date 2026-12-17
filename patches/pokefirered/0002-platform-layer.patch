@@ -8376,6 +8376,36 @@ index 93678028e936f5401fc38277ad8bb34b1c63c6c7..f11d2ebf52a467ca0ed805eb0a083780
      gFieldCallback = FieldTask_ReturnToPcMenu;
      SetMainCallback2(CB2_ReturnToField);
  }
+diff --git a/src/pokemon_storage_system_tasks.c b/src/pokemon_storage_system_tasks.c
+index fdc5250c347a304547f613b5ed8685157341345a..3501a922ca8023284d23ec2f7b05cdfbb6ba209d 100644
+--- a/src/pokemon_storage_system_tasks.c
++++ b/src/pokemon_storage_system_tasks.c
+@@ -395,12 +395,25 @@ static void VBlankCB_PokeStorage(void)
+     ProcessSpriteCopyRequests();
+     UnkUtil_Run();
+     TransferPlttBuffer();
++#ifdef PORTABLE
++    // Still the VBlank callback for a frame after gStorage is freed.
++    if (gStorage == NULL)
++        return;
++#endif
+     SetGpuReg(REG_OFFSET_BG2HOFS, gStorage->bg2_X);
+ }
+ 
+ static void CB2_PokeStorage(void)
+ {
+     RunTasks();
++#ifdef PORTABLE
++    // Leaving the boxes (Task_ChangeScreen) frees gStorage and sets it to
++    // NULL, but the rest of this frame used to run: the sprite callbacks and
++    // the scrolling read through NULL, harmless on the GBA, a data abort on
++    // the 3DS. The next frame belongs to the new callback anyway.
++    if (gStorage == NULL)
++        return;
++#endif
+     DoScheduledBgTilemapCopiesToVram();
+     ScrollBackground();
+     UpdateCloseBoxButtonFlash();
 diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
 index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..2284a7836f44eca01df43f8e0f713b3940344367 100644
 --- a/src/pokemon_summary_screen.c
