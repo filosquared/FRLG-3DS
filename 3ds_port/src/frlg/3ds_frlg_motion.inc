@@ -121,7 +121,7 @@ static void TransitionFrame(void)
     ++sTransT;
     if (!Transitioning())
     {
-        CtrBottom_Blit(sCanvas, 0, W);
+        Present(sCanvas, 0, 0, W, H);
         return;
     }
     e = EaseOut(sTransT, TRANS_FRAMES);
@@ -145,7 +145,7 @@ static void TransitionFrame(void)
         if (sTransRows < H)
             memcpy(&o[sTransRows], &sCanvas[x * H + sTransRows], (H - sTransRows) * sizeof(u16));
     }
-    CtrBottom_Blit(sOutCanvas, 0, W);
+    Present(sOutCanvas, 0, 0, W, H);
 }
 
 /* ── Buttons, cards, the glide ── */

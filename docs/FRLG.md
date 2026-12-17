@@ -199,6 +199,12 @@ The touch screen moves the way a page with CSS transitions would
   different Pokémon in the slot, or a new maximum, shows at once), and so
   does the money in the header.
 
+- **No tearing**: the touch screen has a single buffer, which the LCD reads
+  while it is written. A frame's drawing is only noted (`Present`) and
+  copied at the start of the next `CtrBottom_Frame`, right after the
+  display's refresh began, so the copy outruns the scan instead of crossing
+  it half way (which showed one side of a sliding screen a frame late).
+
 ### No help screen
 
 The game's help screen (L or R in the HELP button mode) is gone:

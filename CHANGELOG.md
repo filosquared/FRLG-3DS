@@ -8,6 +8,10 @@
   picked card's highlight fades in and out, a dragged card follows your
   finger and the two cards of a swap glide to their places, and the party's
   HP and your money count to their new values.
+- No more split picture on the touch screen: a frame is copied to the screen
+  at the start of the next one, just after the display starts its refresh,
+  so a busy screen (the Pokédex) no longer shows one side a frame behind
+  the other while it slides.
 - No more help screen on L or R: the buttons do nothing in the field in
   the HELP button mode.
 - The party on the touch screen works: tap a Pokémon to pick it and the top

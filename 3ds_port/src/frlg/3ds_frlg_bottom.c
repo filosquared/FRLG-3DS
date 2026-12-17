@@ -688,10 +688,47 @@ static void Restore(int x, int y, int w, int h)
 
 static bool8 Transitioning(void); /* 3ds_frlg_motion.inc */
 
+/*
+ * The bottom screen has one buffer, which the LCD reads while it is written:
+ * a copy made late in a frame lands while the panel is half scanned, and one
+ * side of the screen shows the new picture a frame after the other (plain
+ * to see while a screen slides). So what a frame draws is only noted here,
+ * and copied at the start of the next CtrBottom_Frame, right after the
+ * display's refresh began, when the copy outruns the scan.
+ */
+static const u16 *sPresentSrc;
+static s16 sPresentX0, sPresentY0, sPresentX1, sPresentY1;
+
+static void Present(const u16 *src, int x0, int y0, int x1, int y1)
+{
+    if (sPresentSrc && sPresentSrc != src)
+        x0 = 0, y0 = 0, x1 = W, y1 = H; /* another canvas: all of it, from the new one */
+    else if (sPresentSrc)
+    {
+        if (sPresentX0 < x0) x0 = sPresentX0;
+        if (sPresentY0 < y0) y0 = sPresentY0;
+        if (sPresentX1 > x1) x1 = sPresentX1;
+        if (sPresentY1 > y1) y1 = sPresentY1;
+    }
+    sPresentSrc = src;
+    sPresentX0 = x0, sPresentY0 = y0, sPresentX1 = x1, sPresentY1 = y1;
+}
+
+static void PresentPending(void)
+{
+    if (!sPresentSrc)
+        return;
+    if (sPresentX0 == 0 && sPresentY0 == 0 && sPresentX1 == W && sPresentY1 == H)
+        CtrBottom_Blit(sPresentSrc, 0, W);
+    else
+        CtrBottom_BlitRect(sPresentSrc, sPresentX0, sPresentY0, sPresentX1, sPresentY1);
+    sPresentSrc = NULL;
+}
+
 static void SendDirty(void)
 {
     if (sDirtyX0 < sDirtyX1 && sDirtyY0 < sDirtyY1 && !Transitioning())
-        CtrBottom_BlitRect(sCanvas, sDirtyX0, sDirtyY0, sDirtyX1, sDirtyY1);
+        Present(sCanvas, sDirtyX0, sDirtyY0, sDirtyX1, sDirtyY1);
 }
 
 
@@ -3305,6 +3342,7 @@ void CtrBottom_Frame(void)
     float ms;
 
     sBandMs = sBandDrawMs = sDrawMs = sBlitMs = 0;
+    PresentPending();
     FrameBody();
     TransitionFrame();
     CardFrame();
@@ -3359,7 +3397,7 @@ static void FrameBody(void)
             sShown = sView;
             DrawMessage(&sView);
             if (!Transitioning())
-                CtrBottom_Blit(sCanvas, 0, W);
+                Present(sCanvas, 0, 0, W, H);
             return;
         }
     }
@@ -3384,7 +3422,7 @@ static void FrameBody(void)
         Draw(&sView);
         sDrawMs = CtrPlatform_TickMs(CtrPlatform_Ticks() - t0);
         if (!Transitioning())
-            CtrBottom_Blit(sCanvas, 0, W);
+            Present(sCanvas, 0, 0, W, H);
         CtrBottom_LastBlitTicks(&copy, &flush);
         sBlitMs = CtrPlatform_TickMs(copy + flush);
     }
@@ -3414,6 +3452,7 @@ void CtrBottom_SoftReset(void)
     sGlideT = GLIDE_FRAMES;
     sTransT = TRANS_FRAMES;
     sMoneyReady = FALSE;
+    sPresentSrc = NULL;
     memset(sMonKey, 0, sizeof(sMonKey));
     sDirty = TRUE;
 }
