@@ -31,10 +31,12 @@ GAME_REVISION ?= 0
 GAME_LANGUAGE ?= ENGLISH
 ifeq ($(GAME_VERSION),FIRERED)
 TARGET := firered3ds
+APP_ICON := assets/artwork/frlg/icon_firered.png
 APP_TITLE := FireRed 3DS
 APP_FILE := FireRed3DS
 else ifeq ($(GAME_VERSION),LEAFGREEN)
 TARGET := leafgreen3ds
+APP_ICON := assets/artwork/frlg/icon_leafgreen.png
 APP_TITLE := LeafGreen 3DS
 APP_FILE := LeafGreen3DS
 else
@@ -257,8 +259,8 @@ $(FRLG_ROMFS)/boot.txt: romfs/boot.txt
 	cp $< $@
 	printf 'embedded\n' > $(FRLG_ROMFS)/data.embedded
 
-$(TARGET).smdh: frlg.mk
-	$(DEVKITPRO)/tools/bin/smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" assets/artwork/icon.png $@
+$(TARGET).smdh: frlg.mk $(APP_ICON)
+	$(DEVKITPRO)/tools/bin/smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" $(APP_ICON) $@
 
 $(TARGET).3dsx: $(BUILD)/$(TARGET)_3dsx.elf $(TARGET).smdh $(FRLG_ROMFS)/boot.txt $(ROMFS_OUTS)
 	$(DEVKITPRO)/tools/bin/3dsxtool $< $@ --smdh=$(TARGET).smdh --romfs=$(FRLG_ROMFS)

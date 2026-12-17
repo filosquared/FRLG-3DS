@@ -1,3 +1,5 @@
+<p align="center"><img src="3ds_port/assets/artwork/frlg/readme_logos.png" alt="FireRed 3DS e LeafGreen 3DS" width="720"></p>
+
 <h1 align="center">FRLG 3DS</h1>
 
 <p align="center">

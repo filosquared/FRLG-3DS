@@ -2,6 +2,8 @@
 
 ## FRLG 3DS — unreleased
 
+- FireRed 3DS and LeafGreen 3DS have their own logo, icon and HOME Menu
+  banner, and the forwarder CIA builds for each (`GAME=firered`).
 - Item shortcuts on the field's touch panel: BIKE, ROD, FINDER and REPEL,
   a tap each. The party cards and buttons are a little shorter to fit them.
 - OPTION has an ASSIST tab: INSTANT TEXT, MOVE HINTS (super effective, not

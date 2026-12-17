@@ -597,6 +597,25 @@ Notes:
   games saving, and the traded Pokémon in the party after a restart. Not
   tried on a real 3DS yet.
 
+## Artwork and the HOME Menu
+
+FireRed 3DS and LeafGreen 3DS have their own logo, icon and banner, drawn
+as pixel art by `3ds_port/scripts/gen_frlg_artwork.py` into
+`3ds_port/assets/artwork/frlg` (no game graphics: a capsule ball wrapped in
+flames or leaves, and the name in outlined block letters):
+
+- `icon_<game>.png` (48x48): the Homebrew Launcher's icon (`frlg.mk` builds
+  the SMDH from it) and the HOME Menu's.
+- `banner_<game>.png` (256x128): the HOME Menu banner.
+- `logo_<game>.png` and `readme_logos.png` (the README's).
+
+A HOME Menu entry is the forwarder CIA (`3ds_port/forwarder`), as for
+Emerald 3DS: `make -C 3ds_port/forwarder GAME=firered` (or `leafgreen`)
+builds `dist/FireRed3DS-Forwarder.cia`, its own title (`0xF3D52`,
+LeafGreen `0xF3D53`) that starts `sdmc:/3ds/firered3ds.3dsx` (where 3dslink
+puts it) through Luma3DS. It needs makerom and bannertool; install the CIA
+with FBI. Updating the game then only replaces the 3DSX.
+
 ## Fixes for the port
 
 Places where FireRed relies on GBA behaviour that the port does not have, all
