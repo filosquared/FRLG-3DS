@@ -2,6 +2,9 @@
 
 ## FRLG 3DS — unreleased
 
+- Fixed a crash on a 3DS in the PC's boxes: moving the cursor onto PARTY
+  POKéMON or CLOSE BOX with no Pokémon held wrote through a null pointer
+  (harmless on a GBA, a data abort under Luma3DS).
 - FireRed 3DS and LeafGreen 3DS have their own logo, icon and HOME Menu
   banner, and the forwarder CIA builds for each (`GAME=firered`).
 - Item shortcuts on the field's touch panel: BIKE, ROD, FINDER and REPEL,

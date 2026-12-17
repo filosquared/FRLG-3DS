@@ -8304,7 +8304,7 @@ index 66a5c3d233e8b1b85fe5045aeb6667332cd61d4c..c6770796375640b6d4bb924322da344a
          }
          break;
 diff --git a/src/pokemon_storage_system_graphics.c b/src/pokemon_storage_system_graphics.c
-index 046f82d9c6178d9457ee2e63c8952310fc96b93a..9459b2150d867d9e8337fa25dbe5e1538d0157f5 100644
+index 046f82d9c6178d9457ee2e63c8952310fc96b93a..22e195f4fb6ec1bd6d65b7e6370c1645e931431a 100644
 --- a/src/pokemon_storage_system_graphics.c
 +++ b/src/pokemon_storage_system_graphics.c
 @@ -336,7 +336,11 @@ static void InitBoxMonSprites(u8 boxId)
@@ -8320,6 +8320,20 @@ index 046f82d9c6178d9457ee2e63c8952310fc96b93a..9459b2150d867d9e8337fa25dbe5e153
                  gStorage->boxMonsSprites[boxPosition]->oam.objMode = ST_OAM_OBJ_BLEND;
          }
      }
+@@ -929,6 +933,13 @@ bool8 ResetReleaseMonSpritePtr(void)
+ 
+ void SetMovingMonPriority(u8 priority)
+ {
++#ifdef PORTABLE
++    // Called as the cursor moves onto the party or the buttons whether a
++    // Pokémon is held or not: with none, the GBA wrote harmlessly through
++    // NULL (into the BIOS); the 3DS faults (a Luma3DS crash dump).
++    if (gStorage->movingMonSprite == NULL)
++        return;
++#endif
+     gStorage->movingMonSprite->oam.priority = priority;
+ }
+ 
 diff --git a/src/pokemon_storage_system_menu.c b/src/pokemon_storage_system_menu.c
 index 93678028e936f5401fc38277ad8bb34b1c63c6c7..f11d2ebf52a467ca0ed805eb0a083780f6acffaf 100644
 --- a/src/pokemon_storage_system_menu.c
