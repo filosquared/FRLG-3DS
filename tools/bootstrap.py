@@ -84,6 +84,38 @@ def fetch(tree: Path, repo: str, commit: str) -> None:
     run(["git", "checkout", "-q", "--force", "--detach", commit], cwd=tree)
 
 
+def emerald_sound(lock: dict) -> Path | None:
+    """pokeemerald's music and its converters, for the FireRed jukebox's songs
+    from other games: those folders of the pinned pokeemerald, unpatched,
+    fetched once into build/pokeemerald-sound."""
+    tree = ROOT / "build" / "pokeemerald-sound"
+    repo, commit = lock["pokeemerald"]["repository"], lock["pokeemerald"]["commit"]
+    head = ""
+    if (tree / ".git").exists():
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tree, capture_output=True,
+                              text=True).stdout.strip()
+    if head == commit:
+        return tree
+    try:
+        tree.mkdir(parents=True, exist_ok=True)
+        if not (tree / ".git").exists():
+            run(["git", "init", "-q"], cwd=tree)
+            run(["git", "remote", "add", "origin", repo], cwd=tree)
+        # Only sound/ and two tools (about 30 MB): a sparse, blobless fetch.
+        run(["git", "config", "extensions.partialClone", "origin"], cwd=tree)
+        run(["git", "config", "remote.origin.promisor", "true"], cwd=tree)
+        run(["git", "config", "remote.origin.partialclonefilter", "blob:none"], cwd=tree)
+        run(["git", "sparse-checkout", "set", "--no-cone", "/sound/", "/tools/mid2agb/",
+             "/tools/wav2agb/"], cwd=tree)
+        run(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit], cwd=tree)
+        run(["git", "checkout", "-q", "--force", "--detach", commit], cwd=tree)
+    except subprocess.CalledProcessError:
+        print("bootstrap: pokeemerald's music could not be fetched; the jukebox keeps "
+              "FireRed's songs only", flush=True)
+        return None
+    return tree
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", choices=["emerald", "firered", "leafgreen"], default="emerald",
@@ -101,6 +133,8 @@ def main() -> int:
     ap.add_argument("--make", action="store_true", help="build the tools and the 3DSX afterwards")
     ap.add_argument("-j", "--jobs", type=int, default=4)
     ap.add_argument("--python", default=sys.executable, help="Python the build calls (PYTHON=)")
+    ap.add_argument("--no-extra-songs", action="store_true",
+                    help="FireRed: leave out the jukebox's songs from Ruby, Sapphire and Emerald")
     args = ap.parse_args()
     if args.port_lang == "pt_br" and (args.spanish_rom or args.french_rom or args.italian_rom
                                       or args.german_rom or args.japanese_rom):
@@ -203,6 +237,11 @@ def main() -> int:
             # 3DS build below stops on any asset still missing.
             subprocess.run(["make", "-k", "modern", "GAME_VERSION=%s" % version,
                             "-j%d" % args.jobs], cwd=tree, stdout=subprocess.DEVNULL)
+            # The jukebox's songs from other games (pokeemerald's), linked
+            # into the build after FireRed's own.
+            emerald = None if args.no_extra_songs else emerald_sound(lock)
+            run([args.python, tree / "3ds_port/scripts/gen_extra_songs.py", "--tree", tree]
+                + (["--emerald", emerald] if emerald else []))
             run(["make", "-C", "3ds_port", "-f", "frlg.mk", "-j%d" % args.jobs,
                  "PYTHON=%s" % args.python, "GAME_VERSION=%s" % version], cwd=tree)
         return 0

@@ -338,6 +338,20 @@ OPTION opens a touch options page in place of the game's own menu
   Battles, fanfares and the story's own songs still play over it, as they
   would over a map's song. Without KEEP, the next map plays its own.
 
+  After FireRed's 67 songs come 89 from other games, tagged by game:
+  Ruby, Sapphire and Emerald's towns, routes, battles and Battle Frontier
+  (R/S/E), and the two Gold and Silver songs Emerald remade, Route 38 and
+  Pewter City (G/S/C). They are pokeemerald's own: `tools/bootstrap.py`
+  fetches `sound/` and its two converters from the pinned pokeemerald into
+  `build/pokeemerald-sound` (a sparse fetch, about 16 MB), and
+  `3ds_port/scripts/gen_extra_songs.py` converts them with Emerald's
+  `mid2agb` and `wav2agb`, with Emerald's instruments under `ext_` names,
+  into the FireRed tree: `sound/ext_sound.inc` (in `data/sound_data.s`),
+  `sound/ext_song_table.inc` (in `sound/song_table.inc`, from song 347 on)
+  and `include/3ds_extra_songs.h` (the jukebox's list). Nothing of it is in
+  this repository. `--no-extra-songs`, or no network for the fetch, leaves
+  them out and the jukebox lists FireRed's songs only.
+
 Each row is a label and its choices side by side; a tap on a choice picks
 it, a tap on the label steps to the next. The D-pad moves the pick and
 changes it, A steps it, L and R switch the tab, B and START close it; in

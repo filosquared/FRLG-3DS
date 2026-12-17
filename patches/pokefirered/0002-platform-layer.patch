@@ -1,6 +1,18 @@
 FireRed 3DS changes to pret/pokefirered ce6406d8c2eaf46d543c8a2606de0c3cb1951982: platform layer
 Generated from the port tree; apply with tools/bootstrap.py --game firered.
 
+diff --git a/data/sound_data.s b/data/sound_data.s
+index cd33950e1703a742759e3e03780dd61548e02bff..a0db73f4e8635fcf2892879e9a0756982c622b85 100644
+--- a/data/sound_data.s
++++ b/data/sound_data.s
+@@ -9,5 +9,7 @@
+ 	.include "sound/music_player_table.inc"
+ 	.include "sound/song_table.inc"
+ 	.include "sound/direct_sound_data.inc"
++	@ 3DS: the instruments of the songs from other games
++	.include "sound/ext_sound.inc"
+ 
+ 	.align 2
 diff --git a/include/battle_interface.h b/include/battle_interface.h
 index 067436c058122146f1035d894bfae2778e49840d..01a1e70e13239e2ec907f4f4f242d44a59445712 100644
 --- a/include/battle_interface.h
@@ -524,6 +536,19 @@ index 0000000000000000000000000000000000000000..79a9c8769c26c9a9a07af94b871873b7
 +void DrawFrame(uint16_t *pixels);
 +#endif
 \ No newline at end of file
+diff --git a/sound/song_table.inc b/sound/song_table.inc
+index 000cc41b99f419fa043d3730d37b657ac6c48a57..6457d4b1a4bdf3147b32eea3863b1610e8766d47 100644
+--- a/sound/song_table.inc
++++ b/sound/song_table.inc
+@@ -346,6 +346,8 @@ gSongTable::
+ 	song mus_trainer_tower, 0, 0
+ 	song mus_slow_pallet, 0, 0
+ 	song mus_teachy_tv_menu, 0, 0
++	@ 3DS: songs from other games, for the jukebox (3ds_port/scripts/gen_extra_songs.py)
++	.include "sound/ext_song_table.inc"
+ 
+ dummy_song_header:
+ 	.byte 0, 0, 0, 0
 diff --git a/src/agb_flash.c b/src/agb_flash.c
 index 08aeed1638e214a3cad8b28d103964ab24342fba..5f5d9ad6b3c7a397bea879664c9dd292e8314aa9 100644
 --- a/src/agb_flash.c

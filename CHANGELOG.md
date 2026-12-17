@@ -2,6 +2,13 @@
 
 ## FRLG 3DS — unreleased
 
+- Songs from other games in the jukebox: 89 of Ruby, Sapphire and
+  Emerald's (Littleroot Town, Route 119, the Battle Frontier, the battles
+  with Kyogre, Groudon and Rayquaza, ...) and the two Gold and Silver songs
+  Emerald remade, each row tagged with its game. The build fetches and
+  converts them from the pinned pokeemerald, with Emerald's own instruments
+  (`gen_extra_songs.py`); `--no-extra-songs` leaves them out.
+
 - A jukebox: OPTION's new JUKEBOX tab lists the game's songs to drag or
   flick through; a tap plays one in place of the map's song. KEEP keeps it
   playing from map to map, on the bike and surfing too, and next time the

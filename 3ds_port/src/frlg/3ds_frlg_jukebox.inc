@@ -10,7 +10,15 @@
  * settings.txt as jukebox=<song>, so it is still on next time. Battles,
  * fanfares and the story's own songs still play over it as they would over
  * a map's song.
+ *
+ * After FireRed's own come songs from other games: Ruby, Sapphire and
+ * Emerald's, and the two Gold and Silver songs Emerald remade. The build
+ * converts them from the pinned pokeemerald and links them in after
+ * FireRed's (3ds_port/scripts/gen_extra_songs.py, include/3ds_extra_songs.h);
+ * each row says which game it is from.
  */
+
+#include "3ds_extra_songs.h"
 
 static const struct
 {
@@ -85,7 +93,26 @@ static const struct
     {MUS_NEW_GAME_INSTRUCT, "New game"},
     {MUS_CREDITS, "Credits"},
 };
-#define JUKE_COUNT ARRAY_COUNT(sJukeSongs)
+#define JUKE_OWN ARRAY_COUNT(sJukeSongs)
+#define JUKE_COUNT (JUKE_OWN + EXTRA_SONG_COUNT)
+
+static u16 JukeSong(unsigned i)
+{
+    return i < JUKE_OWN ? sJukeSongs[i].song : sExtraSongs[i - JUKE_OWN].song;
+}
+
+static const char *JukeTitle(unsigned i)
+{
+    return i < JUKE_OWN ? sJukeSongs[i].title : sExtraSongs[i - JUKE_OWN].title;
+}
+
+static u8 JukeGame(unsigned i)
+{
+    return i < JUKE_OWN ? EXTRA_GAME_FRLG : sExtraSongs[i - JUKE_OWN].game;
+}
+
+static const char *const sJukeGameTags[] = {"FR/LG", "R/S/E", "G/S/C"};
+static const char *const sJukeGameNames[] = {"FIRERED", "RUBY/SAPPHIRE/EMERALD", "GOLD/SILVER REMIX"};
 
 /* The layout: the now-playing card, then the list. */
 #define JUKE_CARD_X 6
@@ -118,7 +145,7 @@ u16 CtrJukebox_Kept(void)
     int song = CtrSettings_GetInt("jukebox", 0);
 
     for (unsigned i = 0; song != 0 && i < JUKE_COUNT; ++i)
-        if (sJukeSongs[i].song == song)
+        if (JukeSong(i) == song)
             return (u16)song;
     return 0;
 }
@@ -126,7 +153,7 @@ u16 CtrJukebox_Kept(void)
 static int JukeIndexOf(u16 song)
 {
     for (unsigned i = 0; i < JUKE_COUNT; ++i)
-        if (sJukeSongs[i].song == song)
+        if (JukeSong(i) == song)
             return i;
     return -1;
 }
@@ -169,7 +196,7 @@ static void JukeOpen(void)
 
 static void JukePlay(u16 index)
 {
-    u16 song = sJukeSongs[index].song;
+    u16 song = JukeSong(index);
 
     sJukeCursor = index;
     if (CtrJukebox_Kept())
@@ -187,7 +214,7 @@ static void JukeToggleKeep(void)
     else if (JukeIndexOf(song) >= 0)
         CtrSettings_SetInt("jukebox", song);
     else
-        CtrSettings_SetInt("jukebox", sJukeSongs[sJukeCursor].song);
+        CtrSettings_SetInt("jukebox", JukeSong(sJukeCursor));
     if (CtrJukebox_Kept() && CtrJukebox_Kept() != song)
         PlayNewMapMusic(CtrJukebox_Kept());
     PlaySE(SE_SELECT);
@@ -275,7 +302,7 @@ static void JukeNote(int x, int y, u16 c)
 static void DrawJukeRow(const View *v, int i, int y)
 {
     u8 buf[32];
-    bool8 playing = sJukeSongs[i].song == v->jukePlaying, picked = i == v->jukeCursor;
+    bool8 playing = JukeSong(i) == v->jukePlaying, picked = i == v->jukeCursor;
     bool8 down = i == v->jukeRowDown;
     u16 face = playing ? C_JUKE_PLAY : down ? C_BUTTON_DOWN : C_JUKE_ROW;
     u16 text = playing ? C_WHITE : C_TEXT, shadow = playing ? Mix(C_JUKE_PLAY, C_BLACK, 1, 2) : C_TEXT_SHADOW;
@@ -285,15 +312,28 @@ static void DrawJukeRow(const View *v, int i, int y)
         FlatBox(2, y - 1, JUKE_LIST_W - 14, JUKE_ROW_H, 8, C_JUKE_PICK, 16);
     CardFace(4, y + 1, JUKE_LIST_W - 18, JUKE_ROW_H - 4, face, playing ? Mix(C_JUKE_PLAY, C_BLACK, 1, 4)
                                                                          : down ? C_BUTTON_DOWN : C_JUKE_ROW_BOT);
+    if (n >= 100)
+        buf[k++] = CHAR_0 + n / 100;
     if (n >= 10)
-        buf[k++] = CHAR_0 + n / 10;
+        buf[k++] = CHAR_0 + n / 10 % 10;
     buf[k++] = CHAR_0 + n % 10;
     buf[k] = EOS;
     DrawStr(&sSmall, buf, 12, y + (JUKE_ROW_H - 13) / 2, playing ? C_WHITE : C_TEXT_OFF, shadow);
-    DrawStr(&sNormal, Ascii(sJukeSongs[i].title, buf, sizeof(buf)), 36, y + (JUKE_ROW_H - 14) / 2 - 1, text, shadow);
+    DrawStr(&sNormal, Ascii(JukeTitle(i), buf, sizeof(buf)), 36, y + (JUKE_ROW_H - 14) / 2 - 1, text, shadow);
     if (playing)
         JukeNote(JUKE_LIST_W - 38, y + 4, C_WHITE);
-    if (playing && sJukeSongs[i].song == v->jukeKept)
+    else if (JukeGame(i) != EXTRA_GAME_FRLG)
+    {
+        /* which game it is from */
+        static const u16 tags[] = {0, C565(0x40, 0x98, 0x70), C565(0xB8, 0x88, 0x30)};
+        const u8 *tag = Ascii(sJukeGameTags[JukeGame(i)], buf, sizeof(buf));
+        int w = StrWidth(&sSmall, tag) + 8;
+
+        FlatBox(JUKE_LIST_W - 22 - w, y + 6, w, JUKE_ROW_H - 12, 6, tags[JukeGame(i)], 16);
+        DrawStr(&sSmall, tag, JUKE_LIST_W - 18 - w, y + (JUKE_ROW_H - 13) / 2, C_WHITE,
+                Mix(tags[JukeGame(i)], C_BLACK, 1, 2));
+    }
+    if (playing && JukeSong(i) == v->jukeKept)
         DrawStr(&sSmall, Ascii("KEPT", buf, sizeof(buf)), JUKE_LIST_W - 80, y + (JUKE_ROW_H - 13) / 2, C_WHITE,
                 shadow);
 }
@@ -328,10 +368,11 @@ static void DrawJukebox(const View *v)
     CardFace(JUKE_CARD_X, JUKE_CARD_Y, JUKE_CARD_W, JUKE_CARD_H, C565(0x30, 0x50, 0x88), C565(0x18, 0x28, 0x50));
     CardDisc(JUKE_CARD_X + 22, JUKE_CARD_Y + JUKE_CARD_H / 2, 15, 15, C_BLACK, 12);
     CardDisc(JUKE_CARD_X + 22, JUKE_CARD_Y + JUKE_CARD_H / 2, 5, 5, kept ? C_JUKE_PLAY : C565(0xE0, 0x50, 0x40), 16);
-    DrawStr(&sSmall, Ascii(kept ? "KEPT EVERYWHERE" : "NOW PLAYING", buf, sizeof(buf)), JUKE_CARD_X + 44,
+    DrawStr(&sSmall, Ascii(kept ? "KEPT EVERYWHERE" : i >= 0 && JukeGame(i) != EXTRA_GAME_FRLG
+                                  ? sJukeGameNames[JukeGame(i)] : "NOW PLAYING", buf, sizeof(buf)), JUKE_CARD_X + 44,
             JUKE_CARD_Y + 5, C565(0xB0, 0xC8, 0xF0), C565(0x10, 0x18, 0x30));
     DrawStr(&sNormal,
-            Ascii(i >= 0 ? sJukeSongs[i].title : v->jukePlaying == 0 || v->jukePlaying == MUS_NONE ? "Silence" : "A story song",
+            Ascii(i >= 0 ? JukeTitle(i) : v->jukePlaying == 0 || v->jukePlaying == MUS_NONE ? "Silence" : "A story song",
                   buf, sizeof(buf)),
             JUKE_CARD_X + 44, JUKE_CARD_Y + 22, C_WHITE, C565(0x10, 0x18, 0x30));
     LabelButton(JUKE_KEEP_X, JUKE_BTN_Y, JUKE_BTN_W, JUKE_BTN_H, kept ? C_JUKE_PLAY : C_CANCEL, TRUE,

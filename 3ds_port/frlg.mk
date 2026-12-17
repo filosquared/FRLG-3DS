@@ -115,6 +115,10 @@ GAME_DATA_SRCS := $(filter-out $(patsubst %,$(ROOT)/data/%.s,$(SCRIPT_DATA_SRCS)
 GAME_DATA_OBJS := $(patsubst $(ROOT)/%.s,$(BUILD)/root/%.o,$(GAME_DATA_SRCS))
 GAME_DATA_OBJS += $(BUILD)/root/3ds_script_blob.o $(BUILD)/root/3ds_script_keep.o $(BUILD)/root/3ds_song_blob.o
 
+# Songs from other games, for the jukebox: tools/bootstrap.py makes them from
+# pokeemerald (scripts/gen_extra_songs.py). Without them the includes they fill
+# are written empty here, before the song list is read.
+$(shell "$(PYTHON)" scripts/gen_extra_songs.py --tree $(ROOT) --if-missing)
 GAME_SONG_SRCS := $(wildcard $(ROOT)/sound/songs/*.s) $(patsubst %.mid,%.s,$(wildcard $(ROOT)/sound/songs/midi/*.mid))
 GAME_SONG_OBJS := $(patsubst $(ROOT)/%.s,$(BUILD)/root/%.o,$(GAME_SONG_SRCS))
 

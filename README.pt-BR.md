@@ -72,7 +72,9 @@ controles) ele reutiliza para Kanto.
 
 - **Jukebox**: a aba JUKEBOX das opções lista as músicas do jogo; toque
   numa para tocá-la no lugar da música do mapa. KEEP a mantém de mapa em
-  mapa (e da próxima vez); MAP volta para a música do mapa.
+  mapa (e da próxima vez); MAP volta para a música do mapa. As músicas de
+  Ruby, Sapphire e Emerald (e as duas de Gold e Silver refeitas no
+  Emerald) também estão na lista, geradas do pokeemerald fixado.
 - **Entradas de batalha**: os treinadores começam a batalha com uma tela VS
   no estilo de Black e White, e os Pokémon lendários com uma silhueta que
   se revela num clarão. VS SCREENS nas opções desliga.
