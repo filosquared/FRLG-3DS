@@ -2,6 +2,16 @@
 
 ## FRLG 3DS — unreleased
 
+- Item shortcuts on the field's touch panel: BIKE, ROD, FINDER and REPEL,
+  a tap each. The party cards and buttons are a little shorter to fit them.
+- OPTION has an ASSIST tab: INSTANT TEXT, MOVE HINTS (super effective, not
+  very effective, no effect on the move buttons), HIDDEN ITEMS (a sparkle on
+  each), TRADE EVOS (at Lv. 40, no trade) and FAST-FORWARD (1x, 2x, 3x).
+  FAST BATTLES gains MAX.
+- When a Repel wears off, the game offers another; running works indoors.
+- The build notices edits to the files a game data file includes (an event
+  script, the specials list), and rebuilds it.
+
 - Songs from other games in the jukebox: 89 of Ruby, Sapphire and
   Emerald's (Littleroot Town, Route 119, the Battle Frontier, the battles
   with Kyogre, Groudon and Rayquaza, ...) and the two Gold and Silver songs

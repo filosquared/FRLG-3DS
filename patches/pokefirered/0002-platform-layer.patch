@@ -1,6 +1,40 @@
 FireRed 3DS changes to pret/pokefirered ce6406d8c2eaf46d543c8a2606de0c3cb1951982: platform layer
 Generated from the port tree; apply with tools/bootstrap.py --game firered.
 
+diff --git a/data/scripts/repel.inc b/data/scripts/repel.inc
+index 97bf963b9be5f40ceed9c450cc614b9ce5a0ce3f..3c664484ea515fff2e65353a0eded214ff82b0de 100644
+--- a/data/scripts/repel.inc
++++ b/data/scripts/repel.inc
+@@ -1,6 +1,29 @@
+ EventScript_RepelWoreOff::
++	@ 3DS: another Repel when one wears off, if the Bag has one
++	special CtrShouldOfferAnotherRepel
++	goto_if_eq VAR_RESULT, FALSE, EventScript_RepelWoreOffOnly
++	lockall
++	message Text_RepelWoreOff
++	waitmessage
++	waitbuttonpress
++	msgbox Text_CtrUseAnotherRepel, MSGBOX_YESNO
++	goto_if_eq VAR_RESULT, NO, EventScript_RepelWoreOffDone
++	special CtrUseAnotherRepel
++	playse SE_REPEL
++	message gText_PlayerUsedVar2
++	waitmessage
++	waitse
++EventScript_RepelWoreOffDone:
++	closemessage
++	releaseall
++	end
++
++EventScript_RepelWoreOffOnly:
+ 	msgbox Text_RepelWoreOff, MSGBOX_SIGN
+ 	end
+ 
+ Text_RepelWoreOff::
+ 	.string "REPEL's effect wore off…$"
++
++Text_CtrUseAnotherRepel::
++	.string "Use another {STR_VAR_1}?$"
 diff --git a/data/sound_data.s b/data/sound_data.s
 index cd33950e1703a742759e3e03780dd61548e02bff..a0db73f4e8635fcf2892879e9a0756982c622b85 100644
 --- a/data/sound_data.s
@@ -13,6 +47,18 @@ index cd33950e1703a742759e3e03780dd61548e02bff..a0db73f4e8635fcf2892879e9a075698
 +	.include "sound/ext_sound.inc"
  
  	.align 2
+diff --git a/data/specials.inc b/data/specials.inc
+index d880bf6b9dc9fd765f0b85e6d698411e3da81d5d..7d034faf5fa57ac303bae895aaafbdfe3406d3ac 100644
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -452,4 +452,7 @@ gSpecials::
+ 	def_special UpdateLoreleiDollCollection
+ 	def_special LoopWingFlapSound
+ 	def_special CreateEnemyEventMon
++	@ 3DS: the Repel prompt (data/scripts/repel.inc, item_use.c)
++	def_special CtrShouldOfferAnotherRepel
++	def_special CtrUseAnotherRepel
+ gSpecialsEnd::
 diff --git a/include/battle_interface.h b/include/battle_interface.h
 index 067436c058122146f1035d894bfae2778e49840d..01a1e70e13239e2ec907f4f4f242d44a59445712 100644
 --- a/include/battle_interface.h
@@ -459,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..3328a5ac0f5b08ad8464d9452b325fef626b368d
+index 0000000000000000000000000000000000000000..8fd90b854f4285d0078365c3dd352611a20b094d
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,46 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -480,7 +526,7 @@ index 0000000000000000000000000000000000000000..3328a5ac0f5b08ad8464d9452b325fef
 +// The touch OPTIONS page's own options (3ds_frlg_options.inc).
 +bool8 CtrOption_ExpShare(void);
 +bool8 CtrOption_RunAlways(void);
-+bool8 CtrOption_FastBattles(void);
++bool8 CtrOption_FastBattles(void); // 0 off, 1 fast, 2 max
 +// The catch's show (3ds_frlg_card.inc): the "Gotcha!" card on the top
 +// screen once the ball has clicked shut.
 +void CtrCatch_Caught(u16 species, bool8 shiny);
@@ -496,6 +542,16 @@ index 0000000000000000000000000000000000000000..3328a5ac0f5b08ad8464d9452b325fef
 +// The jukebox (3ds_frlg_jukebox.inc): the song kept in place of every
 +// map's own, its bike and surf music too, or 0.
 +u16 CtrJukebox_Kept(void);
++// The ASSIST options (3ds_frlg_options.inc).
++bool8 CtrOption_HiddenItems(void);
++bool8 CtrOption_InstantText(void);
++bool8 CtrOption_TradeEvos(void);
++// Hidden item shine (itemfinder.c), each frame the field is free.
++void CtrHiddenItems_Sparkle(void);
++// The bottom screen's item shortcuts (3ds_frlg_shortcuts.inc): the item a
++// slot would use, and its use from the field, as SELECT's (item_menu.c).
++u16 CtrShortcut_Item(u8 slot);
++bool8 CtrField_UseItem(u16 item);
 +#endif
 +
 +#endif
@@ -1261,7 +1317,7 @@ index a2662c39a6f66adb48b38d7b5797f8be54a6cc6b..2ba8ec6dc6c4b161852191f5dd7287fb
          sBattleBuffersTransferData[2 + i] = battlePartyOrder[i];
      PrepareBufferDataTransfer(bufferId, sBattleBuffersTransferData, 5);
 diff --git a/src/battle_interface.c b/src/battle_interface.c
-index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..c81d780a9f31c1a05e038b2fa79229a214d57059 100644
+index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..22d2621bc4f0c8d9f55196cd9a1dffeb5f6c9b3c 100644
 --- a/src/battle_interface.c
 +++ b/src/battle_interface.c
 @@ -1,4 +1,7 @@
@@ -1300,9 +1356,9 @@ index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..c81d780a9f31c1a05e038b2fa79229a2
  {
      s32 currentBarValue;
 +#ifdef PLATFORM_3DS
-+    // FASTER BATTLES (the touch OPTIONS page): the bars move three steps a
-+    // frame rather than one.
-+    u8 ctrSteps = CtrOption_FastBattles() ? 3 : 1;
++    // FAST BATTLES (the touch OPTIONS page): the bars move three steps a
++    // frame rather than one, or eight at MAX.
++    u8 ctrSteps = CtrOption_FastBattles() == 2 ? 8 : CtrOption_FastBattles() ? 3 : 1;
 +
 +    do {
 +#endif
@@ -1412,7 +1468,7 @@ index a6392be9a91cd8171d920ff45c684b627b0c98b1..76c366ba0835fadbac9135a35d853506
      if (!(textFlags & 0x80))
      {
 diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
-index 67f90a37044db87091b2174f78fe1e31ad2ef10d..9f92dad8d364e346632493752edcf7eba16530fa 100644
+index 67f90a37044db87091b2174f78fe1e31ad2ef10d..f8ad28e3e5ace83df32b68beca616ea276f113b1 100644
 --- a/src/battle_script_commands.c
 +++ b/src/battle_script_commands.c
 @@ -1,4 +1,7 @@
@@ -1475,9 +1531,9 @@ index 67f90a37044db87091b2174f78fe1e31ad2ef10d..9f92dad8d364e346632493752edcf7eb
      {
          u16 value = T2_READ_16(gBattlescriptCurrInstr + 1);
 +#ifdef PLATFORM_3DS
-+        // FASTER BATTLES: the script's pauses at half length.
++        // FAST BATTLES: the script's pauses at half length, a quarter at MAX.
 +        if (CtrOption_FastBattles())
-+            value = (value + 1) / 2;
++            value = (value + 1) / (CtrOption_FastBattles() == 2 ? 4 : 2);
 +#endif
          if (++gPauseCounterBattle >= value)
          {
@@ -1582,6 +1638,23 @@ index aa11ae01f87242edecc5656bb6649b04e319357a..c709f1cd7bbdd83fac12dcfabbacfcb9
      if (sGpuBgConfigs2[bg].tilemap == 0x0)
          return TRUE;
      return FALSE;
+diff --git a/src/bike.c b/src/bike.c
+index be9cd8e50e69ab5896cb8f387fc89889facb78c8..7c1d5ea1078461041909e00d3ef852e9aa71666e 100644
+--- a/src/bike.c
++++ b/src/bike.c
+@@ -252,8 +252,12 @@ bool8 RS_IsRunningDisallowed(u8 r0)
+ 
+ bool32 IsRunningDisallowed(u8 metatileBehavior)
+ {
++#ifndef PLATFORM_3DS
++    // 3DS: running indoors, in every house and Pokemon Center; the tiles
++    // that forbid it (MetatileBehaviorForbidsBiking) still do.
+     if (!gMapHeader.allowRunning)
+         return TRUE;
++#endif
+     if (MetatileBehaviorForbidsBiking(metatileBehavior) != TRUE)
+         return FALSE;
+     else
 diff --git a/src/dma3_manager.c b/src/dma3_manager.c
 index a3a2374beafc956f2e75203d1d84ce56f52a80a1..f336066c7bf24f84f7ac7825e32acf4618ae7c4a 100644
 --- a/src/dma3_manager.c
@@ -1764,6 +1837,36 @@ index 8e82824d376d566dbff5ac863f1013d10ad5ec8b..4319d3ecd18a77868ecad5eab626b2cf
  }
  
  #define sInvisible     data[2]
+diff --git a/src/evolution_scene.c b/src/evolution_scene.c
+index 442aa15ff743d34ab2be2f644c6edc73a7199137..b538cb28fd31d0224b644532fcdac3cab689b55b 100644
+--- a/src/evolution_scene.c
++++ b/src/evolution_scene.c
+@@ -776,6 +776,25 @@ static void Task_EvolutionScene(u8 taskId)
+             BattlePutTextOnWindow(gStringVar4, B_WIN_MSG);
+             PlayBGM(MUS_EVOLVED);
+             gTasks[taskId].tState++;
++#ifdef PLATFORM_3DS
++            // A trade-item evolution reached by level (pokemon.c): the item is
++            // used up, as a trade does.
++            {
++                u16 pre = gTasks[taskId].tPreEvoSpecies, post = gTasks[taskId].tPostEvoSpecies;
++                u16 held = GetMonData(mon, MON_DATA_HELD_ITEM, NULL);
++                int e;
++
++                for (e = 0; e < EVOS_PER_MON; e++)
++                    if (gEvolutionTable[pre][e].method == EVO_TRADE_ITEM
++                     && gEvolutionTable[pre][e].targetSpecies == post
++                     && held != ITEM_NONE && gEvolutionTable[pre][e].param == held)
++                    {
++                        held = ITEM_NONE;
++                        SetMonData(mon, MON_DATA_HELD_ITEM, &held);
++                        break;
++                    }
++            }
++#endif
+             SetMonData(mon, MON_DATA_SPECIES, (void *)(&gTasks[taskId].tPostEvoSpecies));
+             CalculateMonStats(mon);
+             EvolutionRenameMon(mon, gTasks[taskId].tPreEvoSpecies, gTasks[taskId].tPostEvoSpecies);
 diff --git a/src/field_camera.c b/src/field_camera.c
 index 88f94bff08ef951523facf2b579fbc3d4d8455b2..fce5e5bef2bc3899ea13d809eab28b9a6fb9eb7e 100644
 --- a/src/field_camera.c
@@ -2128,7 +2231,7 @@ index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f
              }
              else
 diff --git a/src/item_menu.c b/src/item_menu.c
-index 8f52ead00ec1e34df74dadb71aa23439d507b073..f3149e52f8aecbce4140e47702ca79cbe7d99f98 100644
+index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea01f4d512 100644
 --- a/src/item_menu.c
 +++ b/src/item_menu.c
 @@ -304,6 +304,65 @@ static const u8 sBlit_SelectButton[] = INCBIN_U8("graphics/interface/select_butt
@@ -2260,6 +2363,171 @@ index 8f52ead00ec1e34df74dadb71aa23439d507b073..f3149e52f8aecbce4140e47702ca79cb
          input = Menu_ProcessInputNoWrapAround();
          switch (input)
          {
+@@ -2019,6 +2120,28 @@ static void Task_TryDoItemDeposit(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen's item shortcuts: an item used from the field as the
++// registered one is with SELECT (data[3] = 1: from the field).
++bool8 CtrField_UseItem(u16 item)
++{
++    u8 taskId;
++
++    if (item == ITEM_NONE || InUnionRoom() == TRUE || !CheckBagHasItem(item, 1))
++        return FALSE;
++    DismissMapNamePopup();
++    ChangeBgY(0, 0, 0);
++    LockPlayerFieldControls();
++    FreezeObjectEvents();
++    HandleEnforcedLookDirectionOnPlayerStopMoving();
++    StopPlayerAvatar();
++    gSpecialVar_ItemId = item;
++    taskId = CreateTask(ItemId_GetFieldFunc(item), 8);
++    gTasks[taskId].data[3] = 1;
++    return TRUE;
++}
++#endif
++
+ bool8 UseRegisteredKeyItemOnField(void)
+ {
+     u8 taskId;
+diff --git a/src/item_use.c b/src/item_use.c
+index 954f4821d469a342865875f4e36cd1abec91409f..3d05e10620b30618d3e417a6ef44f4b6fc763ed9 100644
+--- a/src/item_use.c
++++ b/src/item_use.c
+@@ -547,6 +547,11 @@ static void Task_InitTeachyTvFromField(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The last Repel used, for another when it wears off (CtrShouldOfferAnotherRepel).
++static u16 sCtrLastRepel;
++#endif
++
+ void FieldUseFunc_Repel(u8 taskId)
+ {
+     if (VarGet(VAR_REPEL_STEP_COUNT) == 0)
+@@ -554,9 +559,15 @@ void FieldUseFunc_Repel(u8 taskId)
+         PlaySE(SE_REPEL);
+         gTasks[taskId].func = Task_UseRepel;
+     }
++#ifdef PLATFORM_3DS
++    // From the field too: the bottom screen's item shortcuts (data[3]).
++    else
++        DisplayItemMessageInCurrentContext(taskId, gTasks[taskId].data[3], FONT_NORMAL, gText_RepelEffectsLingered);
++#else
+     else
+         // An earlier repel is still in effect
+         DisplayItemMessageInBag(taskId, FONT_NORMAL, gText_RepelEffectsLingered, Task_ReturnToBagFromContextMenu);
++#endif
+ }
+ 
+ static void Task_UseRepel(u8 taskId)
+@@ -565,11 +576,59 @@ static void Task_UseRepel(u8 taskId)
+     {
+         ItemUse_SetQuestLogEvent(QL_EVENT_USED_ITEM, NULL, gSpecialVar_ItemId, 0xFFFF);
+         VarSet(VAR_REPEL_STEP_COUNT, ItemId_GetHoldEffectParam(gSpecialVar_ItemId));
++#ifdef PLATFORM_3DS
++        sCtrLastRepel = gSpecialVar_ItemId;
++#endif
+         RemoveUsedItem();
++#ifdef PLATFORM_3DS
++        if (gTasks[taskId].data[3])
++        {
++            DisplayItemMessageOnField(taskId, FONT_NORMAL, gStringVar4, Task_ItemUse_CloseMessageBoxAndReturnToField);
++            return;
++        }
++#endif
+         DisplayItemMessageInBag(taskId, FONT_NORMAL, gStringVar4, Task_ReturnToBagFromContextMenu);
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The Repel prompt (data/scripts/repel.inc): when a Repel wears off, another
++// of the kind last used (or the strongest the Bag has), with the player's yes.
++static u16 CtrAnotherRepel(void)
++{
++    static const u16 repels[] = {ITEM_MAX_REPEL, ITEM_SUPER_REPEL, ITEM_REPEL};
++    u8 i;
++
++    if (sCtrLastRepel != ITEM_NONE && CheckBagHasItem(sCtrLastRepel, 1))
++        return sCtrLastRepel;
++    for (i = 0; i < NELEMS(repels); i++)
++        if (CheckBagHasItem(repels[i], 1))
++            return repels[i];
++    return ITEM_NONE;
++}
++
++void CtrShouldOfferAnotherRepel(void)
++{
++    u16 repel = CtrAnotherRepel();
++
++    gSpecialVar_Result = repel != ITEM_NONE;
++    if (repel != ITEM_NONE)
++        CopyItemName(repel, gStringVar1);
++}
++
++void CtrUseAnotherRepel(void)
++{
++    u16 repel = CtrAnotherRepel();
++
++    if (repel == ITEM_NONE)
++        return;
++    VarSet(VAR_REPEL_STEP_COUNT, ItemId_GetHoldEffectParam(repel));
++    sCtrLastRepel = repel;
++    RemoveBagItem(repel, 1);
++    CopyItemName(repel, gStringVar2);
++}
++#endif
++
+ static void RemoveUsedItem(void)
+ {
+     RemoveBagItem(gSpecialVar_ItemId, 1);
+diff --git a/src/itemfinder.c b/src/itemfinder.c
+index deaa0266162e5c29058bc5156bfd1e01ab360390..49543240c58cf618cee61bf82619d8c8bdf65c2e 100644
+--- a/src/itemfinder.c
++++ b/src/itemfinder.c
+@@ -656,3 +656,39 @@ static void SpriteCallback_DestroyStar(struct Sprite *sprite)
+ #undef spDeltaY
+ #undef spDeltaX
+ #undef spData0
++
++#ifdef PLATFORM_3DS
++#include "field_effect.h"
++#include "constants/field_effects.h"
++// Hidden item shine (OPTIONS, ASSIST): a small sparkle now and then on each
++// hidden item still on the screen (the wide field's too), so it can be seen
++// without the Itemfinder. Called each frame the player is free (overworld.c).
++void CtrHiddenItems_Sparkle(void)
++{
++    static u8 sTimer;
++    const struct MapEvents *events = gMapHeader.events;
++    s16 x, y, dx, dy;
++    u8 i, shown = 0;
++
++    if (++sTimer < 80)
++        return;
++    sTimer = 0;
++    PlayerGetDestCoords(&x, &y);
++    for (i = 0; i < events->bgEventCount && shown < 4; i++)
++    {
++        const struct BgEvent *e = &events->bgEvents[i];
++
++        if (e->kind != 7 || FlagGet(GetHiddenItemAttr(e->bgUnion.hiddenItem, HIDDEN_ITEM_FLAG)))
++            continue;
++        dx = e->x + 7 - x;
++        dy = e->y + 7 - y;
++        if (dx < -13 || dx > 13 || dy < -8 || dy > 8)
++            continue;
++        gFieldEffectArguments[0] = e->x;
++        gFieldEffectArguments[1] = e->y;
++        gFieldEffectArguments[2] = 1;
++        FieldEffectStart(FLDEFF_SPARKLE);
++        shown++;
++    }
++}
++#endif
 diff --git a/src/librfu_intr.c b/src/librfu_intr.c
 index e97072a8575baff21567fb8fbcc5a867b9abb1f5..56bc33285bf2e9ef2eda33acbf707283aae5b60a 100644
 --- a/src/librfu_intr.c
@@ -3092,7 +3360,7 @@ index 77dd3db45486e6ab52c11222eb592ee7d52ae7dd..81ee7d5e9f2ce78548a80c14324ab854
  {
      gPlttBufferUnfaded[0] = RGB_BLACK;
 diff --git a/src/overworld.c b/src/overworld.c
-index 339014da46ae8543143edc99ab72bf7496203a0d..5a5ae6237843d981c710a3161c74a14fa13ae15c 100644
+index 339014da46ae8543143edc99ab72bf7496203a0d..e70ab876d3462158d7f82bd98732a077a20c527d 100644
 --- a/src/overworld.c
 +++ b/src/overworld.c
 @@ -1,4 +1,5 @@
@@ -3248,7 +3516,18 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..5a5ae6237843d981c710a3161c74a14f
      SetBgTilemapBuffer(1, gBGTilemapBuffers2);
      SetBgTilemapBuffer(2, gBGTilemapBuffers1);
      SetBgTilemapBuffer(3, gBGTilemapBuffers3);
-@@ -1446,6 +1505,14 @@ static void DoCB1_Overworld_QuestLogPlayback(void)
+@@ -1413,6 +1472,10 @@ static void DoCB1_Overworld(u16 newKeys, u16 heldKeys)
+         {
+             player_step(fieldInput.dpadDirection, newKeys, heldKeys);
+         }
++#ifdef PLATFORM_3DS
++        if (CtrOption_HiddenItems())
++            CtrHiddenItems_Sparkle();
++#endif
+     }
+     RunQuestLogCB();
+ }
+@@ -1446,6 +1509,14 @@ static void DoCB1_Overworld_QuestLogPlayback(void)
      FieldClearPlayerInput(&gQuestLogFieldInput);
  }
  
@@ -7846,6 +8125,41 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 +}
 +#endif
 \ No newline at end of file
+diff --git a/src/pokemon.c b/src/pokemon.c
+index 66a5c3d233e8b1b85fe5045aeb6667332cd61d4c..c6770796375640b6d4bb924322da344a30440a8f 100644
+--- a/src/pokemon.c
++++ b/src/pokemon.c
+@@ -2,6 +2,9 @@
+ 
+ #include "global.h"
+ #include "gflib.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "random.h"
+ #include "text.h"
+ #include "data.h"
+@@ -5108,6 +5111,20 @@ u16 GetEvolutionTargetSpecies(struct Pokemon *mon, u8 type, u16 evolutionItem)
+                 if (gEvolutionTable[species][i].param <= beauty)
+                     targetSpecies = gEvolutionTable[species][i].targetSpecies;
+                 break;
++#ifdef PLATFORM_3DS
++            // Trade evolutions without a trade (OPTIONS, ASSIST): on reaching
++            // Lv. 40, an item one while holding the item. The item is given
++            // up once the evolution is done (evolution_scene.c).
++            case EVO_TRADE:
++                if (CtrOption_TradeEvos() && level >= 40)
++                    targetSpecies = gEvolutionTable[species][i].targetSpecies;
++                break;
++            case EVO_TRADE_ITEM:
++                if (CtrOption_TradeEvos() && level >= 40 && heldItem != ITEM_NONE
++                 && gEvolutionTable[species][i].param == heldItem)
++                    targetSpecies = gEvolutionTable[species][i].targetSpecies;
++                break;
++#endif
+             }
+         }
+         break;
 diff --git a/src/pokemon_storage_system_graphics.c b/src/pokemon_storage_system_graphics.c
 index 046f82d9c6178d9457ee2e63c8952310fc96b93a..9459b2150d867d9e8337fa25dbe5e1538d0157f5 100644
 --- a/src/pokemon_storage_system_graphics.c
@@ -8226,7 +8540,7 @@ index d0198d53004775c8664dcccf57833e178833776e..bb4114111d1208c6000970120e26292d
      FreeSpritePalette(sprite);
      FreeSpriteOamMatrix(sprite);
 diff --git a/src/start_menu.c b/src/start_menu.c
-index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..0b4008f5bba4172bdffe204354917580a8a2e397 100644
+index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe27c3556f0 100644
 --- a/src/start_menu.c
 +++ b/src/start_menu.c
 @@ -37,6 +37,12 @@
@@ -8306,7 +8620,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..0b4008f5bba4172bdffe204354917580
  }
  
  void Task_StartMenuHandleInput(u8 taskId)
-@@ -393,6 +444,100 @@ void Task_StartMenuHandleInput(u8 taskId)
+@@ -393,6 +444,102 @@ void Task_StartMenuHandleInput(u8 taskId)
      }
  }
  
@@ -8364,6 +8678,8 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..0b4008f5bba4172bdffe204354917580
 +    bool8 (*func)(void) = NULL;
 +
 +    sCtrOpened = action;
++    if (action >= 0x40 && action < 0x48) // an item shortcut (3ds_frlg_shortcuts.inc): as SELECT
++        return CtrField_UseItem(CtrShortcut_Item(action & 7));
 +    if (action == 0x30) // the bottom screen's bag: the item picked there, and what to do with it
 +    {
 +        u8 pocket, what;
@@ -8407,7 +8723,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..0b4008f5bba4172bdffe204354917580
  void ShowStartMenu(void)
  {
      if (!IsUpdateLinkStateCBActive())
-@@ -401,6 +546,9 @@ void ShowStartMenu(void)
+@@ -401,6 +548,9 @@ void ShowStartMenu(void)
          HandleEnforcedLookDirectionOnPlayerStopMoving();
          StopPlayerAvatar();
      }
@@ -8417,7 +8733,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..0b4008f5bba4172bdffe204354917580
      OpenStartMenuWithFollowupFunc(Task_StartMenuHandleInput);
      LockPlayerFieldControls();
  }
-@@ -587,6 +735,17 @@ static bool8 StartCB_Save2(void)
+@@ -587,6 +737,17 @@ static bool8 StartCB_Save2(void)
          RestoreHelpContext();
          return TRUE;
      case SAVECB_RETURN_CANCEL:
@@ -8732,10 +9048,20 @@ index f3eef07ce6dea8269980a5ecfdd6902c1c9c13d2..368c9af5a1927d9268ea53c385863fa7
  {
      if (isJapanese == TRUE)
 diff --git a/src/text_printer.c b/src/text_printer.c
-index e425ccb181b52d1f0827785e76c1793c2b2d693d..22e29d2ff34caf880c69c26e16a38e7daf59b594 100644
+index e425ccb181b52d1f0827785e76c1793c2b2d693d..1b32bd8ec5f70aee81a011ffa111e334b2fe6bd6 100644
 --- a/src/text_printer.c
 +++ b/src/text_printer.c
-@@ -112,6 +112,41 @@ bool16 AddTextPrinter(struct TextPrinterTemplate *textSubPrinter, u8 speed, void
+@@ -1,6 +1,9 @@
+ #include "global.h"
+ #include "window.h"
+ #include "text.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ 
+ static EWRAM_DATA struct TextPrinter sTempTextPrinter = {0};
+ static EWRAM_DATA struct TextPrinter sTextPrinters[NUM_TEXT_PRINTERS] = {0};
+@@ -112,6 +115,41 @@ bool16 AddTextPrinter(struct TextPrinterTemplate *textSubPrinter, u8 speed, void
      return TRUE;
  }
  
@@ -8777,14 +9103,15 @@ index e425ccb181b52d1f0827785e76c1793c2b2d693d..22e29d2ff34caf880c69c26e16a38e7d
  void RunTextPrinters(void)
  {
      int i;
-@@ -120,7 +155,19 @@ void RunTextPrinters(void)
+@@ -120,7 +158,20 @@ void RunTextPrinters(void)
      {
          if (sTextPrinters[i].active)
          {
 +#ifdef PLATFORM_3DS
 +            /* Only a page already printing: A on a finished page turns it. */
 +            bool8 skip = sTextPrinters[i].state == RENDER_STATE_HANDLE_CHAR
-+                && (sCtrSkipPage[i] || (gTextFlags.canABSpeedUpPrint && JOY_NEW(A_BUTTON | B_BUTTON)));
++                && (sCtrSkipPage[i] || (gTextFlags.canABSpeedUpPrint && JOY_NEW(A_BUTTON | B_BUTTON))
++                    || CtrOption_InstantText()); /* INSTANT TEXT (OPTIONS, ASSIST) */
 +            u16 renderCmd;
 +
 +            sCtrSkipPage[i] = FALSE;

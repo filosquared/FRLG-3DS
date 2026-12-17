@@ -18,6 +18,17 @@
  *   VS SCREENS    a trainer's VS screen, a legendary's reveal, as a battle
  *                 starts (3ds_frlg_entrance.inc)
  *
+ * ASSIST, helps that are the port's own too (settings.txt):
+ *
+ *   INSTANT TEXT  each page of text printed at once (text_printer.c)
+ *   MOVE HINTS    the battle's move buttons say how well a move would do
+ *                 against a foe the Pokédex has seen (3ds_frlg_bottom.c)
+ *   HIDDEN ITEMS  a sparkle now and then on hidden items (itemfinder.c)
+ *   TRADE EVOS    trade evolutions at Lv. 40, holding the item where one is
+ *                 needed (pokemon.c, evolution_scene.c)
+ *   FAST-FORWARD  the game at 1x, 2x or 3x (3ds_platform.c's fast-forward,
+ *                 which ZR and ZL step too on a New 3DS)
+ *
  * JUKEBOX, the game's songs to play in place of the map's
  * (3ds_frlg_jukebox.inc).
  *
@@ -27,15 +38,16 @@
  * buttons while it is open (CtrBottom_HoldsKeys).
  */
 
-enum { OPT_TAB_GAME, OPT_TAB_EXTRAS, OPT_TAB_JUKEBOX, OPT_TABS };
+enum { OPT_TAB_GAME, OPT_TAB_EXTRAS, OPT_TAB_ASSIST, OPT_TAB_JUKEBOX, OPT_TABS };
 enum
 {
     OPT_TEXT_SPEED, OPT_BATTLE_SCENE, OPT_BATTLE_STYLE, OPT_SOUND, OPT_BUTTONS,
     OPT_EXP_SHARE, OPT_AUTO_RUN, OPT_FAST_BATTLES, OPT_WIDE_FIELD, OPT_VS_SCREENS,
+    OPT_INSTANT_TEXT, OPT_MOVE_HINTS, OPT_HIDDEN_ITEMS, OPT_TRADE_EVOS, OPT_FAST_FORWARD,
     OPT_COUNT
 };
 /* The taps that are not a choice: the tabs and CLOSE. */
-enum { OPTB_GAME = 0xF0, OPTB_EXTRAS, OPTB_JUKEBOX, OPTB_CLOSE };
+enum { OPTB_GAME = 0xF0, OPTB_EXTRAS, OPTB_ASSIST, OPTB_JUKEBOX, OPTB_CLOSE };
 
 /* The jukebox's tab (3ds_frlg_jukebox.inc). */
 static void JukeOpen(void);
@@ -64,17 +76,23 @@ static const struct
     [OPT_BUTTONS]      = {"BUTTONS", {"HELP", "LR", "L=A"}, 3, "What L and R do."},
     [OPT_EXP_SHARE]    = {"EXP SHARE", {"OFF", "ON"}, 2, "Fought: all the EXP. The rest: half."},
     [OPT_AUTO_RUN]     = {"AUTO-RUN", {"OFF", "ON"}, 2, "Run without B. Hold B to walk."},
-    [OPT_FAST_BATTLES] = {"FAST BATTLES", {"OFF", "ON"}, 2, "Quicker HP and EXP bars and pauses."},
+    [OPT_FAST_BATTLES] = {"FAST BATTLES", {"OFF", "FAST", "MAX"}, 3, "Quicker HP and EXP bars and pauses."},
     [OPT_WIDE_FIELD]   = {"WIDE FIELD", {"OFF", "ON"}, 2, "The field across the whole top screen."},
     [OPT_VS_SCREENS]   = {"VS SCREENS", {"OFF", "ON"}, 2, "Trainers and legends make an entrance."},
+    [OPT_INSTANT_TEXT] = {"INSTANT TEXT", {"OFF", "ON"}, 2, "Each page of text shows at once."},
+    [OPT_MOVE_HINTS]   = {"MOVE HINTS", {"OFF", "ON"}, 2, "Moves say if they're super effective."},
+    [OPT_HIDDEN_ITEMS] = {"HIDDEN ITEMS", {"OFF", "ON"}, 2, "Hidden items sparkle now and then."},
+    [OPT_TRADE_EVOS]   = {"TRADE EVOS", {"OFF", "ON"}, 2, "Trade evolutions at Lv. 40, no trade."},
+    [OPT_FAST_FORWARD] = {"FAST-FORWARD", {"1x", "2x", "3x"}, 3, "The game's speed. ZR and ZL change it too."},
 };
 
-static const u8 sOptFirst[OPT_TABS] = {OPT_TEXT_SPEED, OPT_EXP_SHARE, OPT_TEXT_SPEED};
-static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_VS_SCREENS, OPT_TEXT_SPEED};
+static const u8 sOptFirst[OPT_TABS] = {OPT_TEXT_SPEED, OPT_EXP_SHARE, OPT_INSTANT_TEXT, OPT_TEXT_SPEED};
+static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_VS_SCREENS, OPT_FAST_FORWARD, OPT_TEXT_SPEED};
 
 /* The layout: tabs in the header, a row per option, the help line, CLOSE. */
-#define OPT_TAB_W 72
+#define OPT_TAB_W 56
 #define OPT_TAB_X(t) (4 + (t) * (OPT_TAB_W + 3))
+static const char *const sOptTabNames[OPT_TABS] = {"GAME", "EXTRAS", "ASSIST", "JUKEBOX"};
 #define OPT_CLOSE_W 68
 #define OPT_CLOSE_X (W - 4 - OPT_CLOSE_W)
 #define OPT_ROW_X 6
@@ -104,9 +122,52 @@ bool8 CtrOption_RunAlways(void)
     return CtrSettings_RunAlways();
 }
 
+/* 0 off, 1 fast, 2 max (the bars and the pauses: battle_interface.c,
+ * battle_script_commands.c) */
 bool8 CtrOption_FastBattles(void)
 {
-    return CtrSettings_GetInt("fast_battle", 0) != 0;
+    int level = CtrSettings_GetInt("fast_battle", 0);
+
+    return level < 0 ? 0 : level > 2 ? 2 : level;
+}
+
+bool8 CtrOption_InstantText(void)
+{
+    return CtrSettings_GetInt("instant_text", 0) != 0;
+}
+
+bool8 CtrOption_MoveHints(void)
+{
+    return CtrSettings_GetInt("move_hints", 1) != 0;
+}
+
+bool8 CtrOption_HiddenItems(void)
+{
+    return CtrSettings_GetInt("hidden_items", 0) != 0;
+}
+
+bool8 CtrOption_TradeEvos(void)
+{
+    return CtrSettings_GetInt("trade_evos", 0) != 0;
+}
+
+/* 0, 1, 2: 1x, 2x, 3x (the speed in halves, 3ds_settings.c: 2, 4, 6) */
+static u8 CtrOption_FastForward(void)
+{
+    int halves = CtrSettings_SpeedHalves();
+
+    return halves < 4 ? 0 : halves < 6 ? 1 : 2;
+}
+
+static void SetFastForward(u8 value)
+{
+    static const int halves[] = {2, 4, 6};
+
+    /* the speed steps through 1x, 1.5x, 2x, 3x, 4x (ZR and ZL) */
+    while (CtrSettings_SpeedHalves() < halves[value])
+        CtrSettings_StepSpeed(1, false);
+    while (CtrSettings_SpeedHalves() > halves[value])
+        CtrSettings_StepSpeed(-1, false);
 }
 
 bool8 CtrOption_WideField(void)
@@ -135,6 +196,11 @@ static u8 OptGet(u8 o)
     case OPT_FAST_BATTLES: return CtrOption_FastBattles();
     case OPT_WIDE_FIELD: return CtrOption_WideField();
     case OPT_VS_SCREENS: return CtrOption_Entrances();
+    case OPT_INSTANT_TEXT: return CtrOption_InstantText();
+    case OPT_MOVE_HINTS: return CtrOption_MoveHints();
+    case OPT_HIDDEN_ITEMS: return CtrOption_HiddenItems();
+    case OPT_TRADE_EVOS: return CtrOption_TradeEvos();
+    case OPT_FAST_FORWARD: return CtrOption_FastForward();
     }
     return 0;
 }
@@ -158,6 +224,11 @@ static void OptSet(u8 o, u8 value)
     case OPT_FAST_BATTLES: CtrSettings_SetInt("fast_battle", value); break;
     case OPT_WIDE_FIELD: CtrSettings_SetInt("zoom_field", !value); break;
     case OPT_VS_SCREENS: CtrSettings_SetInt("vs_screens", value); break;
+    case OPT_INSTANT_TEXT: CtrSettings_SetInt("instant_text", value); break;
+    case OPT_MOVE_HINTS: CtrSettings_SetInt("move_hints", value); break;
+    case OPT_HIDDEN_ITEMS: CtrSettings_SetInt("hidden_items", value); break;
+    case OPT_TRADE_EVOS: CtrSettings_SetInt("trade_evos", value); break;
+    case OPT_FAST_FORWARD: SetFastForward(value); break;
     }
     PlaySE(SE_SELECT);
 }
@@ -272,7 +343,7 @@ static void DrawOptTab(const View *v, u8 t)
         FlatBox(OPT_TAB_X(t), y, OPT_TAB_W, HEADER_H - 3, 6, C_WHITE, 16);
     else
         FlatBox(OPT_TAB_X(t), y, OPT_TAB_W, HEADER_H - 3, 6, Mix(C_OPT_HEADER_TOP, C_WHITE, 1, 4), 16);
-    DrawStrCentred(&sNormal, Ascii(t == OPT_TAB_GAME ? "GAME" : t == OPT_TAB_EXTRAS ? "EXTRAS" : "JUKEBOX", buf, sizeof(buf)),
+    DrawStrCentred(&sNormal, Ascii(sOptTabNames[t], buf, sizeof(buf)),
                    OPT_TAB_X(t) + OPT_TAB_W / 2, y + 4, on ? C_OPT_HEADER_BOT : C_WHITE,
                    on ? C_TEXT_SHADOW : C_OPT_HEADER_BOT);
 }

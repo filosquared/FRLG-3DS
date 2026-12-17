@@ -125,6 +125,13 @@ it shows a Poké Ball.
 - A header with the place name, the play time and the money.
 - The party: each Pokémon's icon, name, level, HP bar and status (a fainted
   Pokémon's card is tinted). A tap picks one (see below).
+- The item shortcuts (`3ds_frlg_shortcuts.inc`): BIKE, ROD (the best rod in
+  the Bag), FINDER (the Itemfinder) and REPEL (the strongest Repel, with how
+  many are left), a tap each, as SELECT is for the one registered item. The
+  field uses the item where it would open the START menu
+  (`CtrStartMenu_Open` -> `item_menu.c`'s `CtrField_UseItem`, as
+  `UseRegisteredKeyItemOnField` does); a Repel says so in the field's own
+  message box (`item_use.c`). Items the Bag hasn't got are greyed out.
 - The START menu's entries as buttons: POKéDEX, POKéMON, BAG, the player's
   card, SAVE and OPTION.
 
@@ -310,7 +317,7 @@ POKéDEX opens a touch Pokédex in place of the game's own
 ### Options
 
 OPTION opens a touch options page in place of the game's own menu
-(`3ds_frlg_options.inc`), with three tabs:
+(`3ds_frlg_options.inc`), with four tabs:
 
 - **GAME**: the game's own options, kept in the save as its menu keeps
   them: TEXT SPEED, BATTLE SCENE, BATTLE STYLE, SOUND and BUTTONS.
@@ -321,12 +328,27 @@ OPTION opens a touch options page in place of the game's own menu
     `Cmd_getexp`).
   - **AUTO-RUN** (`run`): running without B once the Running Shoes are had;
     B held walks (`field_player_avatar.c`).
-  - **FAST BATTLES** (`fast_battle`): the HP and EXP bars move three steps a
-    frame (`battle_interface.c`, `MoveBattleBar`) and the battle script's
-    pauses are half as long (`Cmd_pause`). The animations keep their speed
-    and every frame is shown; L and R still fast-forward the battle.
+  - **FAST BATTLES** (`fast_battle`): FAST, the HP and EXP bars move three
+    steps a frame (`battle_interface.c`, `MoveBattleBar`) and the battle
+    script's pauses are half as long (`Cmd_pause`); MAX, eight steps and a
+    quarter. The animations keep their speed and every frame is shown.
   - **WIDE FIELD** (`zoom_field`): see the wide field above.
   - **VS SCREENS** (`vs_screens`): see the battle entrances below.
+- **ASSIST**, helps of the port's own, in settings.txt too:
+  - **INSTANT TEXT** (`instant_text`): every page of text prints at once,
+    as a tap on it would (`text_printer.c`); it still waits for A.
+  - **MOVE HINTS** (`move_hints`, on to start with): in a single battle,
+    the move buttons say SUPER EFFECTIVE, NOT VERY EFFECTIVE or NO EFFECT
+    against the foe's types, from the game's own type chart (attacks only;
+    abilities such as Levitate aren't guessed).
+  - **HIDDEN ITEMS** (`hidden_items`): a small sparkle every second or so on
+    each hidden item still on the screen (`itemfinder.c`,
+    `CtrHiddenItems_Sparkle`, the field effect berry trees use).
+  - **TRADE EVOS** (`trade_evos`): a Pokémon that evolves by trade evolves
+    at Lv. 40 instead (`pokemon.c`), holding the item where one is needed,
+    which is used up as a trade would (`evolution_scene.c`).
+  - **FAST-FORWARD**: the game's speed, 1x, 2x or 3x (the fast-forward of
+    `3ds_platform.c`, which ZR and ZL step on a New 3DS too).
 - **JUKEBOX** (`3ds_frlg_jukebox.inc`): the game's songs in a list you
   drag or flick, the one playing in green. A tap on a song (or A) plays it
   now in place of the map's. **KEEP** (or X) keeps it from map to map, on
@@ -466,6 +488,17 @@ The ball's throw, shakes and click are the game's own, with more show
   stars twinkle over it (`CTR_CARD_CELEBRATE`). It stays at least two and
   a half seconds, then until A, B or a tap moves the message on, so the
   Pokédex page and the nickname question come up as usual.
+
+## Field helps
+
+Always on, beside the shortcuts and the ASSIST tab:
+
+- **Another Repel**: when a Repel wears off and the Bag has one, the game
+  asks "Use another REPEL?" (`data/scripts/repel.inc`, with
+  `CtrShouldOfferAnotherRepel` and `CtrUseAnotherRepel` in `item_use.c`):
+  the kind last used, or the strongest left.
+- **Running indoors**: a map's header no longer forbids running
+  (`bike.c`'s `IsRunningDisallowed`); the tiles that forbid it still do.
 
 ## HMs without the move
 

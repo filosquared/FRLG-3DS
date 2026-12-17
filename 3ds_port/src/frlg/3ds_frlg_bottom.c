@@ -68,12 +68,16 @@
 #include "item_menu_icons.h"
 #include "decompress.h"
 #include "pokemon_summary_screen.h"
+#include "field_player_avatar.h"
+#include <stdio.h>
 
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
 bool8 CtrStartMenu_Has(u8 action);
 u8 CtrBattle_Menu(void);
 u8 CtrBattle_ActionCursor(void);
 void CtrVideo_SetStageBottom(int rows);
+bool8 CtrOption_MoveHints(void);
+static u8 MoveHint(u16 move);
 void CtrVideo_SetStageBands(const u16 *canvas, int width, int bandH);
 const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count);
 u8 CtrRegionMap_Locate(s16 *x, s16 *y);
@@ -781,6 +785,7 @@ typedef struct
     bool8 battleWaiting;  /* the player's menu takes input */
     u8 battlePressed;     /* 0-3, BATTLE_BACK, or NO_ACTION */
     u8 moveCount, moveCursor;
+    u8 moveHint[MAX_MON_MOVES]; /* MOVE HINTS (OPTIONS, ASSIST): HINT_* */
     u8 actionCursor;      /* the game's cursor in FIGHT/BAG/POKéMON/RUN */
     u16 moves[MAX_MON_MOVES];
     u8 pp[MAX_MON_MOVES], maxPP[MAX_MON_MOVES];
@@ -799,7 +804,7 @@ typedef struct
     s16 dexRowDown;       /* the row under the finger, or -1 */
     /* SCREEN_OPTIONS */
     u8 optTab, optCursor, optPressed;
-    u8 optValues[12];
+    u8 optValues[16];
     s32 jukeScroll;       /* the jukebox (3ds_frlg_jukebox.inc) */
     u16 jukeCursor, jukePlaying, jukeKept;
     s16 jukeRowDown;
@@ -811,6 +816,10 @@ typedef struct
     s16 dragDX, dragDY; /* where it is drawn, from its place */
     s8 cardDown;      /* the card under the finger, or -1 */
     u8 partyPressed;  /* PB_* under the finger, or NO_ACTION */
+    /* SCREEN_FIELD: the item shortcuts (3ds_frlg_shortcuts.inc) */
+    u16 shortcut[4];  /* the item each would use, or ITEM_NONE */
+    u16 shortcutCount[4];
+    u8 shortcutDown;  /* the one under the finger (or asked for), or NO_ACTION */
     /* Motion (3ds_frlg_motion.inc): how far each button of the screen is
      * pressed in, each party card's highlight and how far it has faded in,
      * and the frame of a swap's glide (GLIDE_FRAMES: none) */
@@ -873,6 +882,11 @@ static bool8 sShowBag;
 static void ReadBag(View *v);
 static void DrawBag(const View *v);
 static void BagResume(bool8 free);
+/* The item shortcuts (3ds_frlg_shortcuts.inc). */
+static void ReadShortcuts(View *v);
+static void DrawShortcuts(const View *v);
+static u8 ShortcutAt(int x, int y);
+#define SHORTCUT_REQUEST 0x40
 /* The map's own state: the region shown and the cell picked, set to the
  * player's when it opens (sMapFresh). */
 static bool8 sMapFresh;
@@ -1354,6 +1368,7 @@ static void ReadView(View *v)
     v->pressed = NO_ACTION;
     v->partyPick = v->partyOver = v->dragFrom = v->cardDown = -1;
     v->partyPressed = NO_ACTION;
+    v->shortcutDown = NO_ACTION;
     sPartyShown = FALSE;
     v->cable = CtrCable_State();
     v->cableIp = CtrCable_Address();
@@ -1426,6 +1441,7 @@ static void ReadView(View *v)
                 v->moves[i] = info->moves[i];
                 v->pp[i] = info->currentPp[i];
                 v->maxPP[i] = info->maxPp[i];
+                v->moveHint[i] = MoveHint(info->moves[i]);
             }
         }
         return;
@@ -1494,21 +1510,30 @@ static void ReadView(View *v)
         v->partyOn = FALSE;
     }
     if (v->screen == SCREEN_FIELD)
+    {
         ReadPartyPick(v);
+        ReadShortcuts(v);
+    }
 }
 
 /* ── Layout ────────────────────────────────────────────────────────────── */
 
 #define HEADER_H 24
 #define CARD_W 154
-#define CARD_H 38
+#define CARD_H 36
 #define CARD_X(i) (4 + ((i) & 1) * (CARD_W + 4))
 #define CARD_Y(i) (HEADER_H + 4 + ((i) >> 1) * (CARD_H + 3))
 #define CARDS_BOTTOM (CARD_Y(4) + CARD_H)
+/* the item shortcuts, a row between the cards and the buttons */
+#define SHORTCUTS 4
+#define SHORTCUT_Y (CARDS_BOTTOM + 3)
+#define SHORTCUT_H 26
+#define SHORTCUT_W ((W - 8 - (SHORTCUTS - 1) * 4) / SHORTCUTS)
+#define SHORTCUT_X(i) (4 + (i) * (SHORTCUT_W + 4))
 #define BUTTON_W 100
-#define BUTTON_H 38
+#define BUTTON_H 30
 #define BUTTON_X(a) (4 + ((a) % 3) * (BUTTON_W + 6))
-#define BUTTON_Y(a) (CARDS_BOTTOM + 5 + ((a) / 3) * (BUTTON_H + 4))
+#define BUTTON_Y(a) (SHORTCUT_Y + SHORTCUT_H + 3 + ((a) / 3) * (BUTTON_H + 3))
 
 static u8 ButtonAt(int x, int y)
 {
@@ -1960,6 +1985,37 @@ static void DrawActions(const View *v)
         DrawAction(v, i);
 }
 
+/* The hint over a move's button (MOVE HINTS): how its type would do
+ * against the foe's, by the game's own type chart. Singles only (in a double
+ * battle the target is not picked yet), and only attacks. */
+enum { HINT_NONE, HINT_NO_EFFECT, HINT_WEAK, HINT_SUPER };
+
+static u8 MoveHint(u16 move)
+{
+    u8 target, type, t1, t2;
+    int mul = 100;
+
+    if (!CtrOption_MoveHints() || move == MOVE_NONE || gBattleMoves[move].power == 0
+     || (gBattleTypeFlags & BATTLE_TYPE_DOUBLE))
+        return HINT_NONE;
+    target = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+    if (target >= gBattlersCount || gBattleMons[target].hp == 0)
+        return HINT_NONE;
+    type = gBattleMoves[move].type;
+    t1 = gBattleMons[target].type1;
+    t2 = gBattleMons[target].type2;
+    for (int i = 0; TYPE_EFFECT_ATK_TYPE(i) != TYPE_ENDTABLE; i += 3)
+    {
+        if (TYPE_EFFECT_ATK_TYPE(i) != type)
+            continue;
+        if (TYPE_EFFECT_DEF_TYPE(i) == t1)
+            mul = mul * TYPE_EFFECT_MULTIPLIER(i) / 10;
+        if (TYPE_EFFECT_DEF_TYPE(i) == t2 && t2 != t1)
+            mul = mul * TYPE_EFFECT_MULTIPLIER(i) / 10;
+    }
+    return mul == 0 ? HINT_NO_EFFECT : mul < 100 ? HINT_WEAK : mul > 100 ? HINT_SUPER : HINT_NONE;
+}
+
 static void DrawMove(const View *v, int i)
 {
     u8 buf[24];
@@ -1993,6 +2049,17 @@ static void DrawMove(const View *v, int i)
             DrawLabel(&sSmall, gMoveNames[move], x + MOVE_W / 2, y + 18, 2, fg, outline);
         else
             DrawLabel(&sNormal, gMoveNames[move], x + MOVE_W / 2, y + 22, 1, fg, outline);
+        if (v->moveHint[i] != HINT_NONE)
+        {
+            static const char *const hints[] = {"", "NO EFFECT", "NOT VERY EFFECTIVE", "SUPER EFFECTIVE"};
+            static const u16 hintColours[] = {0, C565(0x70, 0x78, 0x88), C565(0xE8, 0x90, 0x30), C565(0x40, 0xC8, 0x60)};
+            u16 hc = hintColours[v->moveHint[i]];
+            const u8 *label = Ascii(hints[v->moveHint[i]], buf, sizeof(buf));
+            int hw = StrWidth(&sSmall, label) + 12;
+
+            FlatBox(x + (MOVE_W - hw) / 2, y + 3, hw, 13, 6, on ? hc : Mix(hc, C_BATTLE_BOTTOM, 1, 2), 16);
+            DrawLabel(&sSmall, label, x + MOVE_W / 2, y + 2, 1, C_WHITE, Mix(hc, C_BLACK, 1, 2));
+        }
         if (type < NUMBER_OF_MON_TYPES)
         {
             int tw = StrWidth(&sSmall, gTypeNames[type]) + 14;
@@ -2775,6 +2842,7 @@ static void Draw(const View *v)
     else
         for (int a = 0; a < ACT_COUNT; ++a)
             DrawButton(a, v);
+    DrawShortcuts(v);
 }
 
 /* ── The top screen's battle bands ── */
@@ -2976,6 +3044,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_motion.inc"
 #include "3ds_frlg_party.inc"
 #include "3ds_frlg_bag.inc"
+#include "3ds_frlg_shortcuts.inc"
 
 /* ── Touch ─────────────────────────────────────────────────────────────── */
 
@@ -3018,6 +3087,13 @@ static void Released(const View *v, int x, int y)
         }
         if (PartyReleased(v, x, y))
             break;
+        hit = ShortcutAt(x, y);
+        if (hit != NO_ACTION)
+        {
+            if (v->enabled && v->shortcut[hit] != ITEM_NONE)
+                Request(SHORTCUT_REQUEST + hit);
+            break;
+        }
         hit = ButtonAt(x, y);
         if (hit == ACT_POKEMON && ((v->enabled >> hit) & 1))
             OpenMap();
@@ -3132,6 +3208,7 @@ static void HandleTouch(View *v)
             if (v->talking || sTouchForMessage)
                 break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
+            v->shortcutDown = ShortcutAt(sTouchX, sTouchY);
             PartyTouching(v, sTouchX, sTouchY);
             break;
         case SCREEN_MAP:
@@ -3154,6 +3231,8 @@ static void HandleTouch(View *v)
             break;
         }
     }
+    if (sRequest >= SHORTCUT_REQUEST && sRequest < SHORTCUT_REQUEST + SHORTCUTS)
+        v->shortcutDown = sRequest - SHORTCUT_REQUEST; /* lit until the field takes it */
     if (sRequest == ACT_POKEMON)
         v->cardsPressed = v->screen == SCREEN_FIELD; /* the cards asked for the party */
     else if (sRequest < ACT_COUNT)

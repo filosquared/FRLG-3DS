@@ -162,7 +162,12 @@ $(BUILD)/root/%.o: $(ROOT)/%.c frlg.mk
 		| "$(CC)" $(GAMEFLAGS) $(GAMECFLAGS) -x c -c -o $(CURDIR)/$@ -
 	@sed -i 's# src/# $(ROOT)/src/#g; s#^src/#$(ROOT)/src/#' $(@:.o=.d)
 
-$(BUILD)/root/data/%.o: $(ROOT)/data/%.s frlg.mk
+# The files a data file includes (scaninc), so that an edited script, table
+# or special list rebuilds it: only the assembly ones, and only those there
+# already (the generated ones are made before this build).
+DATA_DEPS = $(wildcard $(addprefix $(ROOT)/,$(filter %.inc %.s %.h,$(shell cd $(ROOT) && "$(SCANINC)" -I include -I . data/$(1).s 2>/dev/null))))
+.SECONDEXPANSION:
+$(BUILD)/root/data/%.o: $(ROOT)/data/%.s frlg.mk $$(call DATA_DEPS,$$*)
 	@mkdir -p $(dir $@)
 	cd $(ROOT) && "$(PREPROC)" data/$*.s charmap.txt | "$(CPPTOOL)" -Iinclude -I. -DPORT_BRIDGE - \
 		| "$(PREPROC)" -ie data/$*.s charmap.txt | $(ASM_PSEUDO_OP_CONV) \

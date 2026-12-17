@@ -70,6 +70,11 @@ controles) ele reutiliza para Kanto.
   Strength, Surf, Rock Smash e Waterfall funcionam no mapa, e Fly e Flash
   aparecem no menu da equipe.
 
+- **Atalhos e ajudas**: o painel do campo tem atalhos para BIKE, ROD,
+  FINDER e REPEL. A aba ASSIST das opções traz texto instantâneo, dicas de
+  eficácia dos golpes, brilho nos itens escondidos, evoluções por troca no
+  Lv. 40 e velocidade 1x/2x/3x. Quando o Repel acaba, o jogo oferece outro,
+  e dá para correr dentro de casas.
 - **Jukebox**: a aba JUKEBOX das opções lista as músicas do jogo; toque
   numa para tocá-la no lugar da música do mapa. KEEP a mantém de mapa em
   mapa (e da próxima vez); MAP volta para a música do mapa. As músicas de
