@@ -2,6 +2,15 @@
 
 ## FRLG 3DS — unreleased
 
+- Battle entrances after Black and White's: a trainer battle opens on a VS
+  screen on the top screen, split on a slant in the trainer's colours (a
+  Gym Leader's or Elite Four member's type, the Champion's gold, the
+  rival's blue, Team Rocket's red), the two of you sliding in, "VS"
+  slamming down with a flash, and your names. A legendary appears as a
+  silhouette over red rays, then in colour with its name. The battle
+  starts as the screen folds away; A or B moves it on, and VS SCREENS in
+  the options turns it off.
+
 - Trades and link battles with a friend on an emulator: the Cable Club's
   link cable runs over Wi-Fi to VisualBoyAdvance-M 2.2 playing the original
   GBA game (Options → Link → Type → Cable, then Start Network Link, Client,

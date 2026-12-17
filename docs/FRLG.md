@@ -393,6 +393,35 @@ a menu. The first rival battle and the old man's catching demo run on their
 own controller (`battle_controller_oak_old_man.c`), whose action menu takes
 the same taps.
 
+## Battle entrances
+
+As in Black and White, a trainer battle opens on a VS screen on the top
+screen (`3ds_frlg_entrance.inc`). The screen splits on a slant: the
+trainer's side in their colour (a Gym Leader's or an Elite Four member's
+type, the Champion's gold, the rival's blue, Team Rocket's red, teal for
+everyone else) and yours in navy, with light streaking across each side the
+other way. You and the trainer slide in from the edges at 3x, "VS" slams
+onto the split with a flash and a bang, and the names slide in: yours, and
+the trainer's class and name (the rival's is the one you gave). It folds
+into the split and the battle opens. A legendary Pokémon gets a reveal
+instead: its silhouette over turning red rays in the dark, then a flash, and
+it is there in colour with its name.
+
+- **Timing**: the field's own flash plays first, then the card; the game's
+  transition runs under it, and `IsBattleTransitionDone`
+  (`battle_transition.c`) waits for the card to fold away
+  (`CtrEntrance_Holding`), so the battle starts as it ends. Gym Leaders,
+  the Elite Four, the Champion, the rival and Giovanni hold for about two
+  seconds, other trainers for about one and a half; FAST BATTLES takes
+  0.4 s off. A or B moves it on once the names are in.
+- **VS SCREENS** in OPTION's EXTRAS turns it off (`vs_screens=0` in
+  settings.txt).
+- Not for link battles, the Trainer Tower or e-Reader trainers (their
+  trainers aren't in the game's table), nor wild battles other than
+  legendaries.
+- The card is drawn again each frame into the top card's 400x240 canvas;
+  the legendary's rays use an angle map worked out once.
+
 ## The catch
 
 The ball's throw, shakes and click are the game's own, with more show

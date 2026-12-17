@@ -15,6 +15,8 @@
  *                 battle_script_commands.c)
  *   WIDE FIELD    the field across the whole top screen, or the GBA's view
  *                 magnified (3ds_frlg_game.c, WideField)
+ *   VS SCREENS    a trainer's VS screen, a legendary's reveal, as a battle
+ *                 starts (3ds_frlg_entrance.inc)
  *
  * Each row is a label and its choices side by side: a tap on a choice
  * picks it. The D-pad moves the pick (up, down) and changes it (left,
@@ -26,7 +28,7 @@ enum { OPT_TAB_GAME, OPT_TAB_EXTRAS, OPT_TABS };
 enum
 {
     OPT_TEXT_SPEED, OPT_BATTLE_SCENE, OPT_BATTLE_STYLE, OPT_SOUND, OPT_BUTTONS,
-    OPT_EXP_SHARE, OPT_AUTO_RUN, OPT_FAST_BATTLES, OPT_WIDE_FIELD,
+    OPT_EXP_SHARE, OPT_AUTO_RUN, OPT_FAST_BATTLES, OPT_WIDE_FIELD, OPT_VS_SCREENS,
     OPT_COUNT
 };
 /* The taps that are not a choice: the tabs and CLOSE. */
@@ -53,10 +55,11 @@ static const struct
     [OPT_AUTO_RUN]     = {"AUTO-RUN", {"OFF", "ON"}, 2, "Run without B. Hold B to walk."},
     [OPT_FAST_BATTLES] = {"FAST BATTLES", {"OFF", "ON"}, 2, "Quicker HP and EXP bars and pauses."},
     [OPT_WIDE_FIELD]   = {"WIDE FIELD", {"OFF", "ON"}, 2, "The field across the whole top screen."},
+    [OPT_VS_SCREENS]   = {"VS SCREENS", {"OFF", "ON"}, 2, "Trainers and legends make an entrance."},
 };
 
 static const u8 sOptFirst[OPT_TABS] = {OPT_TEXT_SPEED, OPT_EXP_SHARE};
-static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_WIDE_FIELD};
+static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_VS_SCREENS};
 
 /* The layout: tabs in the header, a row per option, the help line, CLOSE. */
 #define OPT_TAB_W 76
@@ -102,6 +105,11 @@ bool8 CtrOption_WideField(void)
     return CtrSettings_GetInt("zoom_field", 0) == 0;
 }
 
+bool8 CtrOption_Entrances(void)
+{
+    return CtrSettings_GetInt("vs_screens", 1) != 0;
+}
+
 static u8 OptGet(u8 o)
 {
     switch (o)
@@ -115,6 +123,7 @@ static u8 OptGet(u8 o)
     case OPT_AUTO_RUN: return CtrOption_RunAlways();
     case OPT_FAST_BATTLES: return CtrOption_FastBattles();
     case OPT_WIDE_FIELD: return CtrOption_WideField();
+    case OPT_VS_SCREENS: return CtrOption_Entrances();
     }
     return 0;
 }
@@ -137,6 +146,7 @@ static void OptSet(u8 o, u8 value)
     case OPT_AUTO_RUN: CtrSettings_SetRunAlways(value != 0); break;
     case OPT_FAST_BATTLES: CtrSettings_SetInt("fast_battle", value); break;
     case OPT_WIDE_FIELD: CtrSettings_SetInt("zoom_field", !value); break;
+    case OPT_VS_SCREENS: CtrSettings_SetInt("vs_screens", value); break;
     }
     PlaySE(SE_SELECT);
 }

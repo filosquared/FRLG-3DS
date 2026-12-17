@@ -15,6 +15,7 @@
  *
  * The party: the Pokémon picked on the bottom screen (3ds_frlg_party.inc).
  * The bag: the item picked in the touch bag (3ds_frlg_bag.inc).
+ * A battle's entrance: the VS screen (3ds_frlg_entrance.inc).
  */
 
 #define TOPCARD_W CTR_TOP_CARD_W
@@ -24,10 +25,11 @@
 #define GOTCHA_MIN 150
 #define GOTCHA_MAX 1200
 
-enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG };
+enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG, CARD_ENTRANCE };
 
 static bool8 PartyCardFrame(void); /* 3ds_frlg_party.inc */
 static bool8 BagCardFrame(void);   /* 3ds_frlg_bag.inc */
+static bool8 EntranceFrame(void);  /* 3ds_frlg_entrance.inc */
 
 static u16 sCardCanvas[TOPCARD_W * TOPCARD_H] __attribute__((aligned(32)));
 static u16 sCardPic[CTR_DEX_TOP_DIM * CTR_DEX_TOP_DIM];
@@ -257,6 +259,8 @@ static void CardFrame(void)
     u16 species;
     u32 personality;
 
+    if (EntranceFrame())
+        return;
     if (CtrNaming_Get(&title, &text, &max) && CtrNaming_Subject(&templateNum, &species, &personality, &gender))
     {
         u32 hash = NamingHash(templateNum, species, title, text, max);

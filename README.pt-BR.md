@@ -70,6 +70,9 @@ controles) ele reutiliza para Kanto.
   Strength, Surf, Rock Smash e Waterfall funcionam no mapa, e Fly e Flash
   aparecem no menu da equipe.
 
+- **Entradas de batalha**: os treinadores começam a batalha com uma tela VS
+  no estilo de Black e White, e os Pokémon lendários com uma silhueta que
+  se revela num clarão. VS SCREENS nas opções desliga.
 - **Cabo de link pelo Wi-Fi**: troque e batalhe no Cable Club com um amigo
   jogando o jogo original de GBA no VisualBoyAdvance-M, no mesmo Wi-Fi. A
   tela de toque mostra o endereço do 3DS para digitar no VBA-M (Options →

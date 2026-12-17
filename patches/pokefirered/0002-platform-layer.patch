@@ -447,10 +447,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..8a9e15761deac7578c52d674130c936af8cdc631
+index 0000000000000000000000000000000000000000..3801e19c56bdc1e7c6f1c9f785290a3027eb8899
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,33 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -476,6 +476,11 @@ index 0000000000000000000000000000000000000000..8a9e15761deac7578c52d674130c936a
 +bool8 CtrNaming_Subject(u8 *templateNum, u16 *species, u32 *personality, u8 *gender);
 +u8 CtrStartMenu_TakeReturned(void);
 +bool8 CtrBag_TakePending(u8 *pocket, u16 *index, u8 *action);
++// Battle entrances (3ds_frlg_entrance.inc): a VS screen for a trainer, a
++// reveal for a legendary, on the top screen while the battle transition
++// runs; the transition is not done until it is.
++void CtrEntrance_Begin(u8 transitionId);
++bool8 CtrEntrance_Holding(void);
 +#endif
 +
 +#endif
@@ -1450,11 +1455,35 @@ index 67f90a37044db87091b2174f78fe1e31ad2ef10d..9f92dad8d364e346632493752edcf7eb
          {
              gPauseCounterBattle = 0;
 diff --git a/src/battle_transition.c b/src/battle_transition.c
-index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295285264fe 100644
+index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..0de847ee82225d09be9baad79ed065e968d52dc2 100644
 --- a/src/battle_transition.c
 +++ b/src/battle_transition.c
-@@ -631,6 +631,12 @@ bool8 IsBattleTransitionDone(void)
+@@ -1,4 +1,5 @@
+ #include "global.h"
++#include "platform.h"
+ #include "sprite.h"
+ #include "task.h"
+ #include "overworld.h"
+@@ -614,6 +615,9 @@ void BattleTransition_StartOnField(u8 transitionId)
+     sTransitionData = AllocZeroed(sizeof(*sTransitionData));
+     gMain.callback2 = CB2_OverworldBasic;
+     LaunchBattleTransitionTask(transitionId);
++#ifdef PLATFORM_3DS
++    CtrEntrance_Begin(transitionId);
++#endif
+ }
+ 
+ // Unused
+@@ -628,9 +632,20 @@ static void BattleTransition_Start(u8 transitionId)
+ bool8 IsBattleTransitionDone(void)
+ {
+     u8 taskId = FindTaskIdByFunc(Task_BattleTransition);
++#ifdef PLATFORM_3DS
++    // The top screen's entrance (VS screen) plays to its end first.
++    if (gTasks[taskId].tTransitionDone && !CtrEntrance_Holding())
++#else
      if (gTasks[taskId].tTransitionDone)
++#endif
      {
          InitTransitionData();
 +#ifdef PORTABLE
