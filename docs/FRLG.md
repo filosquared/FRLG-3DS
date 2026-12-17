@@ -161,6 +161,20 @@ level, and on the right its types, nature, HP, stats, moves with their PP
   moves used in the field). Both come back to the field with the Pokémon
   still picked. `start_menu.c` takes them as direct entries
   (`CtrStartMenu_Open` with `0x10` or `0x20` and the slot).
+- **The extras**: while a Pokémon is picked, the shortcut row gives way to
+  three buttons (`3ds_frlg_shortcuts.inc`):
+  - **BOXES** opens the PC's boxes where you stand, on MOVE POKéMON
+    (`0x50`: `pokemon_storage_system_menu.c`'s
+    `CtrPokeStorage_OpenFromField`, whose exit goes back to the field
+    rather than to Bill's PC).
+  - **RELEARN** opens the move relearner for the Pokémon picked (`0x60`
+    and the slot: `learn_move.c`'s `CtrMoveRelearner_OpenFromField`), free,
+    when it has moves to remember; it says how many. The relearner loads
+    its own text palette here, which the GBA left over from the field's
+    message box: without it its list and messages were blank, Two Island's
+    relearner included.
+  - **STATS** turns the top card's stats into the Pokémon's IVs, then its
+    EVs, then back; a perfect IV (31) or EVs at their cap (252) are gold.
 - **Buttons**: while a Pokémon is picked the game gets no buttons; the
   +Control Pad moves the pick, A opens the summary, SELECT switches and B or
   START is done.
@@ -182,6 +196,9 @@ on SELECT.
   you are sure). Leaving that bag comes back to the touch bag.
 - **SELECT** (in KEY ITEMS) registers the item for the SELECT button, or
   unsets it, here.
+- **SORT** puts the pocket in alphabetical order, or, when it already is,
+  in the items' own order (their numbers). The slots move whole, so the
+  quantities stay as the save keeps them, and the pick stays on its item.
 - **Buttons**: while it is open the game gets none; up and down move the
   pick, left and right (or L and R) change pockets, A uses, SELECT registers
   and B or START closes.
@@ -349,6 +366,10 @@ OPTION opens a touch options page in place of the game's own menu
     which is used up as a trade would (`evolution_scene.c`).
   - **FAST-FORWARD**: the game's speed, 1x, 2x or 3x (the fast-forward of
     `3ds_platform.c`, which ZR and ZL step on a New 3DS too).
+  - **SUSPEND**: SAVE AND QUIT saves the game as the START menu's SAVE does
+    (`start_menu.c`, `0x70`) and quits. The next start skips the intro and
+    the title screen and continues the game (`intro.c`, `main_menu.c`;
+    `resume` in settings.txt, cleared as it is used).
 - **JUKEBOX** (`3ds_frlg_jukebox.inc`): the game's songs in a list you
   drag or flick, the one playing in green. A tap on a song (or A) plays it
   now in place of the map's. **KEEP** (or X) keeps it from map to map, on
@@ -396,6 +417,14 @@ cave and their types for every cell, as the game's own map works them out
 (hidden places stay hidden); `CtrRegionMap_Regions` says how many maps the
 player has, which the region button cycles through. HERE goes back to the
 player, CLOSE or the header closes the map.
+
+While a place with wild Pokémon is picked, the top screen lists them
+(`3ds_frlg_route.inc`), from the game's own tables (`gWildMonHeaders`, for
+every map in the place and the cave on its cell): a row for the grass,
+surfing, each rod and smashed rocks, and in each the Pokémon, commonest
+first, with how often they come (the game's slot rates, averaged over the
+place's maps) and their levels. A Poké Ball marks one caught; one not yet
+seen is a shadow. The header counts how many of them are caught.
 
 Only what changes is drawn again: each button, card, the header, the map and
 its caption owns a rectangle no other part draws into, so a press, a pick on

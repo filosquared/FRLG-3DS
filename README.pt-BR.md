@@ -73,8 +73,12 @@ controles) ele reutiliza para Kanto.
 - **Atalhos e ajudas**: o painel do campo tem atalhos para BIKE, ROD,
   FINDER e REPEL. A aba ASSIST das opções traz texto instantâneo, dicas de
   eficácia dos golpes, brilho nos itens escondidos, evoluções por troca no
-  Lv. 40 e velocidade 1x/2x/3x. Quando o Repel acaba, o jogo oferece outro,
-  e dá para correr dentro de casas.
+  Lv. 40, velocidade 1x/2x/3x e SUSPEND (salva, sai e volta direto ao
+  jogo). Quando o Repel acaba, o jogo oferece outro, e dá para correr
+  dentro de casas. Com um Pokémon escolhido há BOXES (o PC em qualquer
+  lugar), RELEARN (relembrar golpes) e STATS (IVs e EVs); a mochila tem
+  SORT; o mapa mostra os Pokémon selvagens de cada lugar e quais já foram
+  capturados.
 - **Jukebox**: a aba JUKEBOX das opções lista as músicas do jogo; toque
   numa para tocá-la no lugar da música do mapa. KEEP a mantém de mapa em
   mapa (e da próxima vez); MAP volta para a música do mapa. As músicas de

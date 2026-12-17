@@ -15,6 +15,7 @@
  *
  * The party: the Pokémon picked on the bottom screen (3ds_frlg_party.inc).
  * The bag: the item picked in the touch bag (3ds_frlg_bag.inc).
+ * The map: the wild Pokémon of the place picked (3ds_frlg_route.inc).
  * A battle's entrance: the VS screen (3ds_frlg_entrance.inc).
  */
 
@@ -25,10 +26,11 @@
 #define GOTCHA_MIN 150
 #define GOTCHA_MAX 1200
 
-enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG, CARD_ENTRANCE };
+enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG, CARD_ENTRANCE, CARD_ROUTE };
 
 static bool8 PartyCardFrame(void); /* 3ds_frlg_party.inc */
 static bool8 BagCardFrame(void);   /* 3ds_frlg_bag.inc */
+static bool8 RouteCardFrame(void); /* 3ds_frlg_route.inc */
 static bool8 EntranceFrame(void);  /* 3ds_frlg_entrance.inc */
 
 static u16 sCardCanvas[TOPCARD_W * TOPCARD_H] __attribute__((aligned(32)));
@@ -300,7 +302,7 @@ static void CardFrame(void)
         }
     }
     sGotchaFrames = 0;
-    if (PartyCardFrame() || BagCardFrame())
+    if (PartyCardFrame() || BagCardFrame() || RouteCardFrame())
         return;
     if (sCardKind != CARD_NONE)
     {

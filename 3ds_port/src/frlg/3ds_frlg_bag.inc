@@ -27,8 +27,8 @@
 #define BAG_ROW_W (BAG_LIST_W - 12)
 #define BAG_SIDE_X (BAG_LIST_X + BAG_LIST_W + 8)
 #define BAG_SIDE_W (W - 4 - BAG_SIDE_X)
-#define BAG_SIDE_H 44
-#define BAG_SIDE_Y(b) (HEADER_H + 4 + (b) * (BAG_SIDE_H + 7))
+#define BAG_SIDE_H 36
+#define BAG_SIDE_Y(b) (HEADER_H + 4 + (b) * (BAG_SIDE_H + 6))
 #define BAG_TAB_W ((W - 8) / BAG_POCKETS)
 #define BAG_DRAG 6
 #define BAG_PAGE_ROWS (BAG_LIST_H / BAG_ROW_H)
@@ -39,7 +39,7 @@
 enum { CTR_BAG_USE, CTR_BAG_GIVE, CTR_BAG_TOSS };
 #define REQUEST_BAG 0x30
 
-enum { BAGB_USE, BAGB_GIVE, BAGB_TOSS, BAGB_CLOSE, BAGB_COUNT };
+enum { BAGB_USE, BAGB_GIVE, BAGB_TOSS, BAGB_SORT, BAGB_CLOSE, BAGB_COUNT };
 
 static bool8 sBagFresh;
 static u8 sBagPocket;
@@ -168,12 +168,70 @@ static void CloseBag(void)
     sBagTouching = sBagDragging = FALSE;
 }
 
+/* ── SORT: the pocket by name, or (when it already is) by number ── */
+
+static int BagCompareName(u16 a, u16 b)
+{
+    const u8 *x = ItemId_GetName(a), *y = ItemId_GetName(b);
+
+    while (*x != EOS && *x == *y)
+        ++x, ++y;
+    return (*x == EOS ? 0 : *x) - (*y == EOS ? 0 : *y);
+}
+
+static int BagCompare(u16 a, u16 b, bool8 byName)
+{
+    int c = byName ? BagCompareName(a, b) : 0;
+
+    return c != 0 ? c : (int)a - (int)b;
+}
+
+static bool8 BagSorted(u8 pocket, bool8 byName)
+{
+    u16 n = BagCount(pocket);
+
+    for (u16 i = 1; i < n; ++i)
+        if (BagCompare(BagItem(pocket, i - 1), BagItem(pocket, i), byName) > 0)
+            return FALSE;
+    return TRUE;
+}
+
+static void BagSort(u8 pocket)
+{
+    struct ItemSlot *slots = gBagPockets[pocket].itemSlots;
+    u16 n = BagCount(pocket), picked = BagPicked();
+    bool8 byName = !BagSorted(pocket, TRUE);
+
+    /* the slots move whole: their quantities stay as the save keeps them */
+    for (u16 i = 1; i < n; ++i)
+    {
+        struct ItemSlot slot = slots[i];
+        u16 j = i;
+
+        while (j > 0 && BagCompare(slots[j - 1].itemId, slot.itemId, byName) > 0)
+        {
+            slots[j] = slots[j - 1];
+            --j;
+        }
+        slots[j] = slot;
+    }
+    /* the pick stays on the item it was on */
+    for (u16 i = 0; i < n; ++i)
+        if (slots[i].itemId == picked)
+            sBagCursor[pocket] = i;
+    BagShowCursor();
+    BagForgetRows();
+    PlaySE(SE_SELECT);
+}
+
 static bool8 BagButtonOn(u8 b)
 {
     u16 item = BagPicked();
 
     if (b == BAGB_CLOSE)
         return TRUE;
+    if (b == BAGB_SORT)
+        return BagCount(sBagPocket) > 1;
     if (item == ITEM_NONE)
         return FALSE;
     switch (b)
@@ -231,6 +289,9 @@ static void BagButton(u8 b)
         break;
     case BAGB_TOSS:
         BagHandOff(CTR_BAG_TOSS);
+        break;
+    case BAGB_SORT:
+        BagSort(sBagPocket);
         break;
     case BAGB_CLOSE:
         PlaySE(SE_SELECT);
@@ -564,8 +625,9 @@ static void DrawBagList(const View *v)
 
 static void DrawBagButton(const View *v, u8 b)
 {
-    static const u16 colours[BAGB_COUNT] = { C_POKEMON, C_RUN, C_FIGHT, C_CANCEL };
+    static const u16 colours[BAGB_COUNT] = { C_POKEMON, C_RUN, C_FIGHT, C_BAG, C_CANCEL };
     const char *label = b == BAGB_USE ? "USE" : b == BAGB_TOSS ? "TOSS" : b == BAGB_CLOSE ? "CLOSE"
+                      : b == BAGB_SORT ? (BagSorted(v->bagPocket, TRUE) ? "SORT No." : "SORT A-Z")
                       : v->bagPocket != POCKET_KEY_ITEMS - 1 ? "GIVE"
                       : v->bagCount && BagItem(v->bagPocket, v->bagCursor) == gSaveBlock1Ptr->registeredItem ? "UNSET"
                       : "SELECT";

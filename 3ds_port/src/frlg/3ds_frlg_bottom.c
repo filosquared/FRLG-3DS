@@ -27,6 +27,7 @@
 #include "event_data.h"
 #include "pokemon.h"
 #include "pokemon_icon.h"
+#include "wild_encounter.h"
 #include "pokedex.h"
 #include "region_map.h"
 #include "money.h"
@@ -357,6 +358,8 @@ static const u8 *Ascii(const char *s, u8 *buf, int size)
         else if (c == '?') g = CHAR_QUESTION_MARK;
         else if (c == '!') g = CHAR_EXCL_MARK;
         else if (c == '=') g = CHAR_EQUALS;
+        else if (c == '%') g = CHAR_PERCENT;
+        else if (c == '+') g = CHAR_PLUS;
         else g = 0x00; /* space */
         buf[n++] = g;
     }
@@ -820,6 +823,7 @@ typedef struct
     u16 shortcut[4];  /* the item each would use, or ITEM_NONE */
     u16 shortcutCount[4];
     u8 shortcutDown;  /* the one under the finger (or asked for), or NO_ACTION */
+    u8 statsMode;     /* the party's top card: its stats, IVs or EVs (STATS_*) */
     /* Motion (3ds_frlg_motion.inc): how far each button of the screen is
      * pressed in, each party card's highlight and how far it has faded in,
      * and the frame of a swap's glide (GLIDE_FRAMES: none) */
@@ -887,6 +891,14 @@ static void ReadShortcuts(View *v);
 static void DrawShortcuts(const View *v);
 static u8 ShortcutAt(int x, int y);
 #define SHORTCUT_REQUEST 0x40
+/* While a Pokémon is picked the row holds the party's extras instead. */
+enum { PX_BOXES, PX_RELEARN, PX_STATS, PX_COUNT };
+enum { STATS_PLAIN, STATS_IV, STATS_EV, STATS_COUNT };
+#define REQUEST_BOXES   0x50 /* the PC's boxes, from the field */
+#define REQUEST_RELEARN 0x60 /* | slot: the move relearner for that Pokémon */
+static u8 sStatsMode;
+static u8 PartyExtraAt(int x, int y);
+static bool8 PartyExtraReleased(const View *v, int x, int y);
 /* The map's own state: the region shown and the cell picked, set to the
  * player's when it opens (sMapFresh). */
 static bool8 sMapFresh;
@@ -3045,6 +3057,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_party.inc"
 #include "3ds_frlg_bag.inc"
 #include "3ds_frlg_shortcuts.inc"
+#include "3ds_frlg_route.inc"
 
 /* ── Touch ─────────────────────────────────────────────────────────────── */
 
@@ -3085,7 +3098,7 @@ static void Released(const View *v, int x, int y)
                 sPressA = TRUE;
             break;
         }
-        if (PartyReleased(v, x, y))
+        if (PartyExtraReleased(v, x, y) || PartyReleased(v, x, y))
             break;
         hit = ShortcutAt(x, y);
         if (hit != NO_ACTION)
@@ -3208,7 +3221,7 @@ static void HandleTouch(View *v)
             if (v->talking || sTouchForMessage)
                 break;
             v->pressed = ButtonAt(sTouchX, sTouchY);
-            v->shortcutDown = ShortcutAt(sTouchX, sTouchY);
+            v->shortcutDown = v->partyPick >= 0 ? PartyExtraAt(sTouchX, sTouchY) : ShortcutAt(sTouchX, sTouchY);
             PartyTouching(v, sTouchX, sTouchY);
             break;
         case SCREEN_MAP:
@@ -3233,6 +3246,10 @@ static void HandleTouch(View *v)
     }
     if (sRequest >= SHORTCUT_REQUEST && sRequest < SHORTCUT_REQUEST + SHORTCUTS)
         v->shortcutDown = sRequest - SHORTCUT_REQUEST; /* lit until the field takes it */
+    else if (sRequest == REQUEST_BOXES)
+        v->shortcutDown = PX_BOXES;
+    else if (sRequest >= REQUEST_RELEARN && sRequest < REQUEST_RELEARN + PARTY_SIZE)
+        v->shortcutDown = PX_RELEARN;
     if (sRequest == ACT_POKEMON)
         v->cardsPressed = v->screen == SCREEN_FIELD; /* the cards asked for the party */
     else if (sRequest < ACT_COUNT)

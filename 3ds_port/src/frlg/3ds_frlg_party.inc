@@ -181,7 +181,7 @@ static void ReadPartyPick(View *v)
     }
     v->partyPick = sPartyPick;
     v->partySwap = sPartySwap;
-    if (sRequest != NO_ACTION && sRequest >= REQUEST_SUMMARY)
+    if (sRequest != NO_ACTION && sRequest >= REQUEST_SUMMARY && sRequest < 0x30)
         v->partyPressed = (sRequest & 0xF0) == REQUEST_SUMMARY ? PB_SUMMARY : PB_PARTY;
     /* the START buttons don't show, nor light up */
     v->pressed = NO_ACTION;
@@ -469,7 +469,8 @@ static void DrawPartyCard(int slot)
         right -= NumberWidth(&sSmall, hp);
         CardBar(x + 18, 33, right - 6 - (x + 18), 7, hp, maxHP, colour);
     }
-    /* The stats, three to a row. */
+    /* The stats, three to a row; or, with STATS, its IVs or EVs. */
+    if (sStatsMode == STATS_PLAIN)
     {
         static const char *const labels[5] = {"ATK", "DEF", "SPD", "SP.ATK", "SP.DEF"};
         static const u8 stats[5] = {MON_DATA_ATK, MON_DATA_DEF, MON_DATA_SPEED, MON_DATA_SPATK, MON_DATA_SPDEF};
@@ -481,6 +482,30 @@ static void DrawPartyCard(int slot)
             DrawStr(&sSmall, Ascii(labels[s], buf, sizeof(buf)), x, y, light, C_WHITE_SHADOW);
             DrawNumber(&sSmall, GetMonData(mon, stats[s]), x + 54, y, C_WHITE, C_WHITE_SHADOW);
         }
+    }
+    else
+    {
+        static const char *const labels[6] = {"HP", "ATK", "DEF", "SPD", "SP.ATK", "SP.DEF"};
+        static const u8 ivs[6] = {MON_DATA_HP_IV, MON_DATA_ATK_IV, MON_DATA_DEF_IV,
+                                  MON_DATA_SPEED_IV, MON_DATA_SPATK_IV, MON_DATA_SPDEF_IV};
+        static const u8 evs[6] = {MON_DATA_HP_EV, MON_DATA_ATK_EV, MON_DATA_DEF_EV,
+                                  MON_DATA_SPEED_EV, MON_DATA_SPATK_EV, MON_DATA_SPDEF_EV};
+        bool8 iv = sStatsMode == STATS_IV;
+        u16 tint = iv ? C565(0xF8, 0xC8, 0x60) : C565(0x80, 0xE0, 0x90);
+
+        for (int s = 0; s < 6; ++s)
+        {
+            int x = px + 4 + (s % 3) * 66, y = 50 + (s / 3) * 15;
+            u32 value = GetMonData(mon, iv ? ivs[s] : evs[s]);
+            /* a perfect IV, or EVs at their cap, in gold */
+            bool8 best = iv ? value == 31 : value >= 252;
+
+            DrawStr(&sSmall, Ascii(labels[s], buf, sizeof(buf)), x, y, tint, C_WHITE_SHADOW);
+            DrawNumber(&sSmall, value, x + 54, y, best ? C565(0xFF, 0xE0, 0x40) : C_WHITE, C_WHITE_SHADOW);
+        }
+        /* what the numbers are, by the place in the party */
+        FlatBox(40, 6, 34, 18, 9, tint, 16);
+        DrawLabel(&sSmall, Ascii(iv ? "IVs" : "EVs", buf, sizeof(buf)), 57, 8, 1, C_WHITE, Mix(tint, C_BLACK, 1, 2));
     }
     /* The moves: a pill each in its type's colour, with its PP. */
     {
@@ -535,7 +560,7 @@ static bool8 PartyCardFrame(void)
 
     if (!sPartyShown || sView.partyPick < 0 || gMain.inBattle)
         return FALSE;
-    hash = PartyCardHash(sView.partyPick);
+    hash = PartyCardHash(sView.partyPick) ^ (sStatsMode * 0x9E3779B9u);
     if (sCardKind != CARD_PARTY || hash != sCardHash)
     {
         Target(sCardCanvas, TOPCARD_W, TOPCARD_H);

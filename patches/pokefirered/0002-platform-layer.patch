@@ -505,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..8fd90b854f4285d0078365c3dd352611a20b094d
+index 0000000000000000000000000000000000000000..b2e5ee02365cf4cb95e3428642e3b50e95f4f4fa
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,51 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -552,6 +552,11 @@ index 0000000000000000000000000000000000000000..8fd90b854f4285d0078365c3dd352611
 +// slot would use, and its use from the field, as SELECT's (item_menu.c).
 +u16 CtrShortcut_Item(u8 slot);
 +bool8 CtrField_UseItem(u16 item);
++void CtrPokeStorage_OpenFromField(void);
++void CtrMoveRelearner_OpenFromField(u8 slot);
++void CtrSuspend_Quit(void);
++bool8 CtrResume_Take(void);
++void CtrMainMenu_Resume(void);
 +#endif
 +
 +#endif
@@ -2210,10 +2215,18 @@ index d07881e00ab9fcd3285c572d8cd63e2dac677b75..b4dc60b2f2329ba94b65fe903ccb9fb1
              return 0;
          if (JOY_NEW(R_BUTTON) && gHelpSystemToggleWithRButtonDisabled == TRUE)
 diff --git a/src/intro.c b/src/intro.c
-index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f984daa19 100644
+index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..3c61890ab5b5ea603a4ce57b2da08c0a5fcb7abe 100644
 --- a/src/intro.c
 +++ b/src/intro.c
-@@ -973,12 +973,16 @@ static bool8 SetUpCopyrightScreen(void)
+@@ -16,6 +16,7 @@
+ #include "trig.h"
+ #include "constants/songs.h"
+ #include "constants/sound.h"
++#include "platform.h"
+ 
+ /*
+     The intro is grouped into the following scenes
+@@ -973,12 +974,16 @@ static bool8 SetUpCopyrightScreen(void)
              {
                  if (sGcmb.gcmb_field_2 == 2)
                  {
@@ -2230,6 +2243,23 @@ index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f
                  }
              }
              else
+@@ -1007,6 +1012,16 @@ void CB2_InitCopyrightScreenAfterBootup(void)
+         if (gSaveFileStatus == SAVE_STATUS_EMPTY || gSaveFileStatus == SAVE_STATUS_INVALID)
+             Sav2_ClearSetDefault();
+         SetPokemonCryStereo(gSaveBlock2Ptr->optionsSound);
++#ifdef PLATFORM_3DS
++        // Suspended (the bottom screen's ASSIST tab): straight back in,
++        // without the intro and the title screen.
++        if (gSaveFileStatus == SAVE_STATUS_OK && CtrResume_Take())
++        {
++            ResetSerial();
++            gMain.state = 0;
++            CtrMainMenu_Resume();
++        }
++#endif
+     }
+ }
+ 
 diff --git a/src/item_menu.c b/src/item_menu.c
 index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea01f4d512 100644
 --- a/src/item_menu.c
@@ -2528,6 +2558,73 @@ index deaa0266162e5c29058bc5156bfd1e01ab360390..49543240c58cf618cee61bf82619d8c8
 +    }
 +}
 +#endif
+diff --git a/src/learn_move.c b/src/learn_move.c
+index 0529644fa3face25ae3cd04c4128925a591bbba9..e9de56f670bb480f2c8e9f712ca9aa53c6f4710b 100644
+--- a/src/learn_move.c
++++ b/src/learn_move.c
+@@ -6,6 +6,7 @@
+ #include "trig.h"
+ #include "field_fadetransition.h"
+ #include "overworld.h"
++#include "platform.h"
+ #include "new_menu_helpers.h"
+ #include "menu.h"
+ #include "list_menu.h"
+@@ -152,6 +153,7 @@ struct LearnMoveGfxResources
+ 
+ static EWRAM_DATA struct LearnMoveGfxResources * sMoveRelearner = NULL;
+ 
++
+ static void Task_InitMoveRelearnerMenu(u8 taskId);
+ static void CB2_MoveRelearner_Init(void);
+ static void CB2_MoveRelearner(void);
+@@ -381,6 +383,19 @@ static void Task_InitMoveRelearnerMenu(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// From the bottom screen's party (start_menu.c): the relearner for one
++// Pokémon, free, then back to the field.
++static EWRAM_DATA bool8 sCtrFromField = FALSE;
++
++void CtrMoveRelearner_OpenFromField(u8 slot)
++{
++    sCtrFromField = TRUE;
++    gSpecialVar_0x8004 = slot;
++    SetMainCallback2(CB2_MoveRelearner_Init);
++}
++#endif
++
+ static void MoveRelearnerLoadBgGfx(void)
+ {
+     int i;
+@@ -401,6 +416,11 @@ static void MoveRelearnerLoadBgGfx(void)
+         LoadUserWindowGfx(0, 1, BG_PLTT_ID(14));
+         ListMenuLoadStdPalAt(BG_PLTT_ID(13), 1);
+         LoadPalette(gMoveRelearner_Pal, BG_PLTT_ID(0), PLTT_SIZE_4BPP);
++#ifdef PLATFORM_3DS
++        // The list and the messages print with palette 15, which on the GBA
++        // is left over from the field's message box; here it may be empty.
++        LoadPalette(GetTextWindowPalette(0), BG_PLTT_ID(15), PLTT_SIZE_4BPP);
++#endif
+         DecompressAndLoadBgGfxUsingHeap(1, gMoveRelearner_Gfx, 0, 0, 0);
+         CopyToBgTilemapBuffer(1, gMoveRelearner_Tilemap, 0, 0);
+         CopyBgTilemapBufferToVram(1);
+@@ -619,6 +639,14 @@ static void MoveRelearnerStateMachine(void)
+         {
+             FreeAllWindowBuffers();
+             Free(sMoveRelearner);
++#ifdef PLATFORM_3DS
++            if (sCtrFromField)
++            {
++                sCtrFromField = FALSE;
++                SetMainCallback2(CB2_ReturnToFieldWithOpenMenu);
++                break;
++            }
++#endif
+             SetMainCallback2(CB2_ReturnToField);
+         }
+         break;
 diff --git a/src/librfu_intr.c b/src/librfu_intr.c
 index e97072a8575baff21567fb8fbcc5a867b9abb1f5..56bc33285bf2e9ef2eda33acbf707283aae5b60a 100644
 --- a/src/librfu_intr.c
@@ -2812,6 +2909,52 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..1ba38bc2bfb5ef60fe9aba71c7fd2973
  }
  
  void SetVBlankCounter1Ptr(u32 *ptr)
+diff --git a/src/main_menu.c b/src/main_menu.c
+index 5cef7c46ea5dcaccbdb3698909e9fc23e7d00b9c..feba1f163cbee8c4914acb6189f3a7783a9205dd 100644
+--- a/src/main_menu.c
++++ b/src/main_menu.c
+@@ -16,6 +16,7 @@
+ #include "pokedex.h"
+ #include "text_window.h"
+ #include "text_window_graphics.h"
++#include "platform.h"
+ #include "constants/songs.h"
+ 
+ enum MainMenuType
+@@ -153,6 +154,18 @@ static void VBlankCB_MainMenu(void)
+     TransferPlttBuffer();
+ }
+ 
++#ifdef PLATFORM_3DS
++// After a quick suspend (intro.c): CONTINUE chosen as soon as the menu is up.
++static EWRAM_DATA bool8 sCtrResume = FALSE;
++void CB2_InitMainMenu(void);
++
++void CtrMainMenu_Resume(void)
++{
++    sCtrResume = TRUE;
++    SetMainCallback2(CB2_InitMainMenu);
++}
++#endif
++
+ void CB2_InitMainMenu(void)
+ {
+     MainMenuGpuInit(1);
+@@ -567,7 +580,14 @@ static void MoveWindowByMenuTypeAndCursorPos(u8 menuType, u8 cursorPos)
+ 
+ static bool8 HandleMenuInput(u8 taskId)
+ {
++#ifdef PLATFORM_3DS
++    bool8 resume = sCtrResume && gTasks[taskId].tMenuType != MAIN_MENU_NEWGAME && gTasks[taskId].tCursorPos == 0;
++
++    sCtrResume = FALSE;
++    if (JOY_NEW(A_BUTTON) || resume)
++#else
+     if (JOY_NEW(A_BUTTON))
++#endif
+     {
+         PlaySE(SE_SELECT);
+         IsWirelessAdapterConnected(); // called for its side effects only
 diff --git a/src/multiboot.c b/src/multiboot.c
 index b44c421dc565ad1750c30f60afb5b5c61a10fee8..93cb72b26b5766f47ef7a2c36034e948d798c706 100644
 --- a/src/multiboot.c
@@ -8177,6 +8320,48 @@ index 046f82d9c6178d9457ee2e63c8952310fc96b93a..9459b2150d867d9e8337fa25dbe5e153
                  gStorage->boxMonsSprites[boxPosition]->oam.objMode = ST_OAM_OBJ_BLEND;
          }
      }
+diff --git a/src/pokemon_storage_system_menu.c b/src/pokemon_storage_system_menu.c
+index 93678028e936f5401fc38277ad8bb34b1c63c6c7..f11d2ebf52a467ca0ed805eb0a083780f6acffaf 100644
+--- a/src/pokemon_storage_system_menu.c
++++ b/src/pokemon_storage_system_menu.c
+@@ -7,6 +7,7 @@
+ #include "menu.h"
+ #include "new_menu_helpers.h"
+ #include "overworld.h"
++#include "platform.h"
+ #include "pokemon_storage_system_internal.h"
+ #include "script.h"
+ #include "strings.h"
+@@ -393,9 +394,29 @@ static void CreatePCMainMenu(u8 whichMenu, s16 *windowIdPtr)
+     *windowIdPtr = windowId;
+ }
+ 
++#ifdef PLATFORM_3DS
++// Opened from the bottom screen's party (start_menu.c): back to the field,
++// not to Bill's PC.
++static EWRAM_DATA bool8 sCtrFromField = FALSE;
++
++void CtrPokeStorage_OpenFromField(void)
++{
++    sCtrFromField = TRUE;
++    EnterPokeStorage(OPTION_MOVE_MONS);
++}
++#endif
++
+ void CB2_ExitPokeStorage(void)
+ {
+     sPreviousBoxOption = GetCurrentBoxOption();
++#ifdef PLATFORM_3DS
++    if (sCtrFromField)
++    {
++        sCtrFromField = FALSE;
++        SetMainCallback2(CB2_ReturnToFieldWithOpenMenu);
++        return;
++    }
++#endif
+     gFieldCallback = FieldTask_ReturnToPcMenu;
+     SetMainCallback2(CB2_ReturnToField);
+ }
 diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
 index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..2284a7836f44eca01df43f8e0f713b3940344367 100644
 --- a/src/pokemon_summary_screen.c
@@ -8540,7 +8725,7 @@ index d0198d53004775c8664dcccf57833e178833776e..bb4114111d1208c6000970120e26292d
      FreeSpritePalette(sprite);
      FreeSpriteOamMatrix(sprite);
 diff --git a/src/start_menu.c b/src/start_menu.c
-index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe27c3556f0 100644
+index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..fbbca1c060dbbb0ddcdce534b191d2c06c591b6a 100644
 --- a/src/start_menu.c
 +++ b/src/start_menu.c
 @@ -37,6 +37,12 @@
@@ -8620,7 +8805,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe2
  }
  
  void Task_StartMenuHandleInput(u8 taskId)
-@@ -393,6 +444,102 @@ void Task_StartMenuHandleInput(u8 taskId)
+@@ -393,6 +444,160 @@ void Task_StartMenuHandleInput(u8 taskId)
      }
  }
  
@@ -8670,6 +8855,52 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe2
 +    return FALSE;
 +}
 +
++// The bottom screen's party extras: the PC's boxes (CTR_START_BOXES) and
++// the move relearner for a party slot (CTR_START_RELEARN | slot), both
++// returning to the field as the summary does.
++static bool8 CtrStartMenu_BoxesCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        CtrPokeStorage_OpenFromField();
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static bool8 CtrStartMenu_RelearnCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        CtrMoveRelearner_OpenFromField(sCtrSlot);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++// The ASSIST tab's SUSPEND (CTR_START_SUSPEND): the game saved as the
++// START menu's SAVE does, then the port quits; the next start comes straight
++// back (intro.c, main_menu.c).
++static bool8 CtrStartMenu_Suspend(void)
++{
++    if (gDifferentSaveFile || !CtrStartMenu_Has(STARTMENU_SAVE))
++        return FALSE;
++    SaveQuestLogData();
++    IncrementGameStat(GAME_STAT_SAVED_GAME);
++    TrySavingData(SAVE_NORMAL);
++    if (gSaveAttemptStatus != SAVE_STATUS_OK)
++        return FALSE;
++    PlaySE(SE_SAVE);
++    CtrSuspend_Quit();
++    return TRUE;
++}
++
 +// Runs a START menu entry as if chosen from the menu, without showing it.
 +// Called where the field would open the menu (field_control_avatar.c).
 +bool8 CtrStartMenu_Open(u8 action)
@@ -8678,6 +8909,8 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe2
 +    bool8 (*func)(void) = NULL;
 +
 +    sCtrOpened = action;
++    if (action == 0x70)
++        return CtrStartMenu_Suspend();
 +    if (action >= 0x40 && action < 0x48) // an item shortcut (3ds_frlg_shortcuts.inc): as SELECT
 +        return CtrField_UseItem(CtrShortcut_Item(action & 7));
 +    if (action == 0x30) // the bottom screen's bag: the item picked there, and what to do with it
@@ -8689,6 +8922,16 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe2
 +            return FALSE;
 +        CtrBagMenu_Prepare(pocket, index, what);
 +        action = STARTMENU_BAG;
++    }
++    else if (action == 0x50 || (action >= 0x60 && action < 0x60 + PARTY_SIZE))
++    {
++        sCtrSlot = action & 0x0F;
++        if (action != 0x50 && (sCtrSlot >= gPlayerPartyCount
++                               || GetMonData(&gPlayerParty[sCtrSlot], MON_DATA_IS_EGG)
++                               || GetNumberOfRelearnableMoves(&gPlayerParty[sCtrSlot]) == 0))
++            return FALSE;
++        func = action == 0x50 ? CtrStartMenu_BoxesCallback : CtrStartMenu_RelearnCallback;
++        action = STARTMENU_POKEMON;
 +    }
 +    else if (action >= 0x10 && action < 0x30)
 +    {
@@ -8723,7 +8966,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe2
  void ShowStartMenu(void)
  {
      if (!IsUpdateLinkStateCBActive())
-@@ -401,6 +548,9 @@ void ShowStartMenu(void)
+@@ -401,6 +606,9 @@ void ShowStartMenu(void)
          HandleEnforcedLookDirectionOnPlayerStopMoving();
          StopPlayerAvatar();
      }
@@ -8733,7 +8976,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..c5876beafc7d3c9df6ba0064a3b21fe2
      OpenStartMenuWithFollowupFunc(Task_StartMenuHandleInput);
      LockPlayerFieldControls();
  }
-@@ -587,6 +737,17 @@ static bool8 StartCB_Save2(void)
+@@ -587,6 +795,17 @@ static bool8 StartCB_Save2(void)
          RestoreHelpContext();
          return TRUE;
      case SAVECB_RETURN_CANCEL:

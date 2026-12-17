@@ -28,6 +28,9 @@
  *                 needed (pokemon.c, evolution_scene.c)
  *   FAST-FORWARD  the game at 1x, 2x or 3x (3ds_platform.c's fast-forward,
  *                 which ZR and ZL step too on a New 3DS)
+ *   SUSPEND       saves as the START menu's SAVE does and quits; the next
+ *                 start skips the intro and the title and continues
+ *                 (start_menu.c, intro.c, main_menu.c)
  *
  * JUKEBOX, the game's songs to play in place of the map's
  * (3ds_frlg_jukebox.inc).
@@ -43,7 +46,7 @@ enum
 {
     OPT_TEXT_SPEED, OPT_BATTLE_SCENE, OPT_BATTLE_STYLE, OPT_SOUND, OPT_BUTTONS,
     OPT_EXP_SHARE, OPT_AUTO_RUN, OPT_FAST_BATTLES, OPT_WIDE_FIELD, OPT_VS_SCREENS,
-    OPT_INSTANT_TEXT, OPT_MOVE_HINTS, OPT_HIDDEN_ITEMS, OPT_TRADE_EVOS, OPT_FAST_FORWARD,
+    OPT_INSTANT_TEXT, OPT_MOVE_HINTS, OPT_HIDDEN_ITEMS, OPT_TRADE_EVOS, OPT_FAST_FORWARD, OPT_SUSPEND,
     OPT_COUNT
 };
 /* The taps that are not a choice: the tabs and CLOSE. */
@@ -84,10 +87,11 @@ static const struct
     [OPT_HIDDEN_ITEMS] = {"HIDDEN ITEMS", {"OFF", "ON"}, 2, "Hidden items sparkle now and then."},
     [OPT_TRADE_EVOS]   = {"TRADE EVOS", {"OFF", "ON"}, 2, "Trade evolutions at Lv. 40, no trade."},
     [OPT_FAST_FORWARD] = {"FAST-FORWARD", {"1x", "2x", "3x"}, 3, "The game's speed. ZR and ZL change it too."},
+    [OPT_SUSPEND]      = {"SUSPEND", {"SAVE AND QUIT"}, 1, "Saves and quits. The next start comes back here."},
 };
 
 static const u8 sOptFirst[OPT_TABS] = {OPT_TEXT_SPEED, OPT_EXP_SHARE, OPT_INSTANT_TEXT, OPT_TEXT_SPEED};
-static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_VS_SCREENS, OPT_FAST_FORWARD, OPT_TEXT_SPEED};
+static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_VS_SCREENS, OPT_SUSPEND, OPT_TEXT_SPEED};
 
 /* The layout: tabs in the header, a row per option, the help line, CLOSE. */
 #define OPT_TAB_W 56
@@ -97,8 +101,8 @@ static const char *const sOptTabNames[OPT_TABS] = {"GAME", "EXTRAS", "ASSIST", "
 #define OPT_CLOSE_X (W - 4 - OPT_CLOSE_W)
 #define OPT_ROW_X 6
 #define OPT_ROW_W (W - 12)
-#define OPT_ROW_H 30
-#define OPT_ROW_GAP 4
+#define OPT_ROW_H 27
+#define OPT_ROW_GAP 3
 #define OPT_ROW_Y(i) (HEADER_H + 8 + (i) * (OPT_ROW_H + OPT_ROW_GAP))
 #define OPT_CHOICE_X (OPT_ROW_X + 118)
 #define OPT_CHOICE_W (OPT_ROW_X + OPT_ROW_W - 4 - OPT_CHOICE_X)
@@ -205,8 +209,35 @@ static u8 OptGet(u8 o)
     return 0;
 }
 
+static void CloseOptions(void);
+
+/* SUSPEND: the field saves and quits (start_menu.c, CtrStartMenu_Open). */
+#define REQUEST_SUSPEND 0x70
+
+void CtrSuspend_Quit(void)
+{
+    CtrSettings_SetInt("resume", 1);
+    CtrFs_WaitWrites();
+    CtrPlatform_RequestExit();
+}
+
+/* At boot, once: whether the last session was suspended. */
+bool8 CtrResume_Take(void)
+{
+    if (!CtrSettings_GetInt("resume", 0))
+        return FALSE;
+    CtrSettings_SetInt("resume", 0);
+    return TRUE;
+}
+
 static void OptSet(u8 o, u8 value)
 {
+    if (o == OPT_SUSPEND)
+    {
+        CloseOptions();
+        Request(REQUEST_SUSPEND);
+        return;
+    }
     if (value >= sOptions[o].count || value == OptGet(o))
         return;
     switch (o)
@@ -274,7 +305,7 @@ static void OptKeys(const CtrInput *input)
         sOptCursor = sOptCursor > first ? sOptCursor - 1 : last;
     if (down & DPAD_DOWN)
         sOptCursor = sOptCursor < last ? sOptCursor + 1 : first;
-    if (down & (DPAD_LEFT | DPAD_RIGHT))
+    if ((down & (DPAD_LEFT | DPAD_RIGHT)) && sOptions[sOptCursor].count > 1)
     {
         u8 count = sOptions[sOptCursor].count, value = OptGet(sOptCursor);
 

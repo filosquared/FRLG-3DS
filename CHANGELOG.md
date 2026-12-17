@@ -9,6 +9,13 @@
   each), TRADE EVOS (at Lv. 40, no trade) and FAST-FORWARD (1x, 2x, 3x).
   FAST BATTLES gains MAX.
 - When a Repel wears off, the game offers another; running works indoors.
+- A picked Pokémon's extras: BOXES (the PC's boxes from anywhere), RELEARN
+  (the move relearner, free) and STATS (its IVs and EVs on the top card).
+- SORT in the touch bag: by name, or by number.
+- The region map lists the picked place's wild Pokémon on the top screen,
+  by grass, surfing, rod and rocks, with rates, levels and caught marks.
+- ASSIST's SUSPEND saves and quits; the next start goes straight back to
+  the game.
 - The build notices edits to the files a game data file includes (an event
   script, the specials list), and rebuilds it.
 
