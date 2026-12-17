@@ -2,6 +2,11 @@
 
 ## FRLG 3DS — unreleased
 
+- Touch move relearner: RELEARN (and the Move Maniac) list the moves to
+  remember on the touch screen as rows in their types' colours, with
+  power and PP, to scroll and tap; the top screen shows the move picked
+  beside the four the Pokémon knows. The questions get YES and NO and the
+  messages NEXT, so the whole relearner works by touch.
 - Move learning on both screens: when a Pokémon with four moves would learn
   another (or at the Move Deleter), the touch screen shows the new move and
   the four it knows, and the top compares the new move with the one picked.

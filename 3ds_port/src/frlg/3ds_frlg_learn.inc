@@ -341,15 +341,16 @@ static void DrawLearnDetail(u16 move, int x, int y, int w, const char *tag, u16 
     DrawDexLines(gMoveDescriptionPointers[move - 1], x + 8, y + 49, 13, lines, C565(0xE0, 0xE8, 0xF0), C_WHITE_SHADOW);
 }
 
-static void DrawLearnCard(struct Pokemon *mon, u16 newMove, bool8 forgetOnly, u8 pick)
+/* The left of the card: the Pokémon on its disc, its name and level. Gives
+ * its type's colour. (The relearner's card has it too.) */
+static u16 DrawLearnMon(struct Pokemon *mon)
 {
     u16 species = GetMonData(mon, MON_DATA_SPECIES);
     u8 type1 = gSpeciesInfo[species].types[0];
     u16 tc = sTypeColours[type1 < NUMBER_OF_MON_TYPES ? type1 : TYPE_NORMAL];
     u16 top = Mix(tc, C_BLACK, 2, 5), bottom = Mix(tc, C_BLACK, 4, 5), outline = Mix(tc, C_BLACK, 3, 4);
-    const int cx = 84, floor = 168, px = 166, pw = TOPCARD_W - px - 6;
-    u16 old = pick < MAX_MON_MOVES ? GetMonData(mon, MON_DATA_MOVE1 + pick) : MOVE_NONE;
-    u8 name[POKEMON_NAME_LENGTH + 1], buf[40];
+    const int cx = 84, floor = 168;
+    u8 name[POKEMON_NAME_LENGTH + 1], buf[16];
 
     SoftBox(0, 0, TOPCARD_W, TOPCARD_H, 0, top, Mix(top, bottom, 1, 2), Mix(top, bottom, 1, 2), bottom, 16);
     CardStripes(C_WHITE, 2);
@@ -363,8 +364,18 @@ static void DrawLearnCard(struct Pokemon *mon, u16 newMove, bool8 forgetOnly, u8
     GetMonData(mon, MON_DATA_NICKNAME, name);
     name[POKEMON_NAME_LENGTH] = EOS;
     DrawLabel(&sNormal, name, cx, 180, 2, C_WHITE, outline);
-    snprintf((char *)buf, sizeof(buf), "Lv%u", GetMonData(mon, MON_DATA_LEVEL));
+    snprintf((char *)buf, sizeof(buf), "Lv%u", (unsigned)GetMonData(mon, MON_DATA_LEVEL));
     DrawLabel(&sNormal, Ascii((const char *)buf, buf, sizeof(buf)), cx, 210, 1, C_WHITE, outline);
+    return tc;
+}
+
+static void DrawLearnCard(struct Pokemon *mon, u16 newMove, bool8 forgetOnly, u8 pick)
+{
+    const int px = 166, pw = TOPCARD_W - px - 6;
+    u16 old = pick < MAX_MON_MOVES ? GetMonData(mon, MON_DATA_MOVE1 + pick) : MOVE_NONE;
+    u16 tc = DrawLearnMon(mon);
+    u8 buf[40];
+
     FlatBox(px - 4, 6, pw + 4, 228, 10, C_BLACK, 7);
     if (newMove != MOVE_NONE)
         DrawLearnDetail(newMove, px, 12, pw - 4, "NEW", C565(0xD8, 0xA8, 0x20), 4);

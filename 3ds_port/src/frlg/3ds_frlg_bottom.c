@@ -113,6 +113,7 @@ enum
     SCREEN_BAG,     /* the touch bag (3ds_frlg_bag.inc) */
     SCREEN_BOX,     /* the touch PC boxes (3ds_frlg_box.inc) */
     SCREEN_LEARN,   /* a move to forget (3ds_frlg_learn.inc) */
+    SCREEN_RELEARN, /* the move relearner's list (3ds_frlg_relearn.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -850,6 +851,14 @@ typedef struct
     u16 learnNew, learnSpecies;
     u8 learnPick, learnPressed;
     bool8 learnForget, learnToast, learnSent;
+    /* SCREEN_RELEARN (the Pokémon's name in name) */
+    u16 relearnMoves[25], relearnSpecies;
+    u8 relearnCount, relearnPick, relearnPressed, relearnPhase;
+    u32 relearnText;
+    bool8 relearnSent;
+    s16 relearnDown;
+    s32 relearnScroll;
+    u32 relearnHash;
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -910,6 +919,11 @@ static bool8 sBoxFromPc;
 static bool8 sLearnShown;
 static bool8 ReadLearn(View *v);
 static void DrawLearn(const View *v);
+/* The touch move relearner (3ds_frlg_relearn.inc). */
+static bool8 sRelearnShown, sRelearnHold;
+static bool8 ReadRelearn(View *v);
+static void DrawRelearn(const View *v);
+static bool8 RedrawRelearn(const View *a, const View *b);
 /* The item shortcuts (3ds_frlg_shortcuts.inc). */
 static void ReadShortcuts(View *v);
 static void DrawShortcuts(const View *v);
@@ -1410,7 +1424,7 @@ static void ReadView(View *v)
     v->cableIp = CtrCable_Address();
     if (ReadKeyboard(v))
         return;
-    if (ReadLearn(v))
+    if (ReadLearn(v) || ReadRelearn(v))
         return;
     /* Oak's speech, before the game is under way: only its messages. */
     if (CtrOakSpeech_Running())
@@ -2849,6 +2863,11 @@ static void Draw(const View *v)
         DrawLearn(v);
         return;
     }
+    if (v->screen == SCREEN_RELEARN)
+    {
+        DrawRelearn(v);
+        return;
+    }
     if (v->screen == SCREEN_KEYBOARD)
     {
         DrawKeyboard(v);
@@ -3112,6 +3131,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_bag.inc"
 #include "3ds_frlg_box.inc"
 #include "3ds_frlg_learn.inc"
+#include "3ds_frlg_relearn.inc"
 #include "3ds_frlg_shortcuts.inc"
 #include "3ds_frlg_route.inc"
 
@@ -3248,7 +3268,7 @@ static void HandleTouch(View *v)
         BoxTouch(v, input);
         return;
     }
-    if (v->screen == SCREEN_LEARN) /* ReadLearn has had it */
+    if (v->screen == SCREEN_LEARN || v->screen == SCREEN_RELEARN) /* ReadLearn or ReadRelearn has had it */
     {
         sTouching = FALSE;
         return;
@@ -3513,6 +3533,10 @@ static bool8 RedrawParts(void)
         if (!RedrawBox(a, b))
             return FALSE;
         break;
+    case SCREEN_RELEARN:
+        if (!RedrawRelearn(a, b))
+            return FALSE;
+        break;
     case SCREEN_OPTIONS:
         return FALSE;
     case SCREEN_MAP:
@@ -3661,6 +3685,7 @@ void CtrBottom_SoftReset(void)
     sShowBox = FALSE;
     sBoxFromPc = FALSE;
     sLearnShown = FALSE;
+    sRelearnShown = sRelearnHold = FALSE;
     sPartyPick = -1;
     sPartySwap = FALSE;
     sPartyShown = FALSE;

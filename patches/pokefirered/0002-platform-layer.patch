@@ -505,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f90ca0548772b3d3e6160953b7eb040f9243582d
+index 0000000000000000000000000000000000000000..42ee26f9a2bda6dad99b9ce0413717538bd0004e
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,64 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -563,6 +563,9 @@ index 0000000000000000000000000000000000000000..f90ca0548772b3d3e6160953b7eb040f
 +struct Pokemon;
 +bool8 CtrLearn_Get(struct Pokemon **mon, u16 *newMove, bool8 *forgetOnly, bool8 *ready);
 +u8 CtrLearn_TakePick(void);
++enum { CTR_RELEARN_LIST, CTR_RELEARN_ASK, CTR_RELEARN_BUSY };
++bool8 CtrRelearn_Get(struct Pokemon **mon, const u16 **moves, u8 *count, u8 *phase, bool8 *ready, const u8 **text);
++u8 CtrRelearn_TakePick(void);
 +void CtrMoveRelearner_OpenFromField(u8 slot);
 +void CtrSuspend_Quit(void);
 +bool8 CtrResume_Take(void);
@@ -2569,7 +2572,7 @@ index deaa0266162e5c29058bc5156bfd1e01ab360390..49543240c58cf618cee61bf82619d8c8
 +}
 +#endif
 diff --git a/src/learn_move.c b/src/learn_move.c
-index 0529644fa3face25ae3cd04c4128925a591bbba9..e9de56f670bb480f2c8e9f712ca9aa53c6f4710b 100644
+index 0529644fa3face25ae3cd04c4128925a591bbba9..b023ca44ecda5f0dd58b800bfd5f99c7f84e208c 100644
 --- a/src/learn_move.c
 +++ b/src/learn_move.c
 @@ -6,6 +6,7 @@
@@ -2635,6 +2638,127 @@ index 0529644fa3face25ae3cd04c4128925a591bbba9..e9de56f670bb480f2c8e9f712ca9aa53
              SetMainCallback2(CB2_ReturnToField);
          }
          break;
+@@ -772,8 +800,103 @@ static void MoveRelearnerInitListMenuBuffersEtc(void)
+     gMultiuseListMenuTemplate.totalItems = count + 1;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The touch list (3ds_frlg_relearn.inc): what it shows and what the
++// relearner is at: its list (ready: waiting for a move), a YES/NO question
++// (ready: waiting for the answer) or its messages (text). A move it picked,
++// or an answer, is taken as if chosen with A.
++bool8 CtrRelearn_Get(struct Pokemon **mon, const u16 **moves, u8 *count, u8 *phase, bool8 *ready, const u8 **text)
++{
++    u8 state;
++
++    if (sMoveRelearner == NULL || gMain.callback2 != CB2_MoveRelearner || sMoveRelearner->numLearnableMoves == 0)
++        return FALSE;
++    state = sMoveRelearner->state;
++    switch (state)
++    {
++    case MENU_STATE_FADE_AND_RETURN:
++    case MENU_STATE_RETURN_TO_FIELD:
++    case MENU_STATE_SHOW_MOVE_SUMMARY_SCREEN:
++        return FALSE; // leaving
++    }
++    *mon = &gPlayerParty[sMoveRelearner->selectedPartyMember];
++    *moves = sMoveRelearner->learnableMoves;
++    *count = sMoveRelearner->numLearnableMoves - 1; // less CANCEL
++    *text = gStringVar4;
++    if (state <= MENU_STATE_IDLE_BATTLE_MODE)
++    {
++        *phase = CTR_RELEARN_LIST;
++        *ready = state == MENU_STATE_IDLE_BATTLE_MODE && !gPaletteFade.active;
++    }
++    else if (state == MENU_STATE_TEACH_MOVE_CONFIRM || state == MENU_STATE_GIVE_UP_CONFIRM
++          || state == MENU_STATE_CONFIRM_DELETE_OLD_MOVE || state == MENU_STATE_CONFIRM_STOP_TEACHING)
++    {
++        *phase = CTR_RELEARN_ASK;
++        *ready = !IsTextPrinterActive(7) && !gPaletteFade.active;
++    }
++    else if (state == MENU_STATE_PRINT_TEACH_MOVE_PROMPT || state == MENU_STATE_PRINT_GIVE_UP_PROMPT)
++    {
++        *phase = CTR_RELEARN_ASK; // the question still printing
++        *ready = FALSE;
++    }
++    else
++    {
++        *phase = CTR_RELEARN_BUSY;
++        *ready = FALSE;
++    }
++    return TRUE;
++}
++
++// The game's list moved to the pick, so that what it shows behind the
++// question ("Teach ...?") is the move asked about.
++static void CtrRelearn_ListTo(u8 index)
++{
++    u16 total = sMoveRelearner->numLearnableMoves, show = sMoveRelearnerListMenuTemplate.maxShowed;
++    u16 pos = 0, row = index;
++
++    if (total > show)
++    {
++        pos = index < show / 2 ? 0 : index - show / 2;
++        if (pos > total - show)
++            pos = total - show;
++        row = index - pos;
++    }
++    DestroyListMenuTask(sMoveRelearner->listMenuTaskId, NULL, NULL);
++    sMoveRelearner->listMenuScrollPos = pos;
++    sMoveRelearner->listMenuScrollRow = row;
++    gMultiuseListMenuTemplate = sMoveRelearnerListMenuTemplate;
++    gMultiuseListMenuTemplate.items = sMoveRelearner->listMenuItems;
++    gMultiuseListMenuTemplate.totalItems = total;
++    MoveLearnerInitListMenu();
++}
++#endif
++
+ static void MoveRelearnerMenuHandleInput(void)
+ {
++#ifdef PLATFORM_3DS
++    u8 pick = CtrRelearn_TakePick();
++
++    if (pick != 0xFF)
++    {
++        bool8 cancel = pick >= sMoveRelearner->numLearnableMoves - 1;
++
++        CtrRelearn_ListTo(cancel ? sMoveRelearner->numLearnableMoves - 1 : pick);
++        sMoveRelearner->selectedIndex = cancel ? 0xFE : pick;
++        sMoveRelearner->scheduleMoveInfoUpdate = TRUE;
++        if (!cancel)
++        {
++            sMoveRelearner->state = 8;
++            StringCopy(gStringVar2, sMoveRelearner->listMenuStrbufs[sMoveRelearner->selectedIndex]);
++            StringExpandPlaceholdersAndPrintTextOnWindow7Color2(gText_TeachMoveQues);
++        }
++        else
++        {
++            sMoveRelearner->state = 12;
++            StringExpandPlaceholdersAndPrintTextOnWindow7Color2(gText_GiveUpTryingToTeachNewMove);
++        }
++        return;
++    }
++#endif
+     ListMenu_ProcessInput(sMoveRelearner->listMenuTaskId);
+     if (JOY_NEW(A_BUTTON))
+     {
+@@ -895,7 +1018,16 @@ static void MoveRelearnerMenu_MoveCursorFunc(s32 itemIndex, bool8 onInit, struct
+ 
+ static s8 YesNoMenuProcessInput(void)
+ {
++#ifdef PLATFORM_3DS
++    s8 input = CtrRelearn_TakePick(); // the bottom screen's YES (0) or NO (1)
++
++    if (input == 0 || input == 1)
++        DestroyYesNoMenu();
++    else
++        input = Menu_ProcessInputNoWrapClearOnChoose();
++#else
+     s8 input = Menu_ProcessInputNoWrapClearOnChoose();
++#endif
+     if (input != -2)
+     {
+         PutWindowTilemap(6);
 diff --git a/src/librfu_intr.c b/src/librfu_intr.c
 index e97072a8575baff21567fb8fbcc5a867b9abb1f5..56bc33285bf2e9ef2eda33acbf707283aae5b60a 100644
 --- a/src/librfu_intr.c

@@ -165,6 +165,7 @@ static u8 PressedSlot(const View *v)
     case SCREEN_BAG: return v->bagPressed;
     case SCREEN_BOX: return v->boxPressed;
     case SCREEN_LEARN: return v->learnPressed;
+    case SCREEN_RELEARN: return v->relearnPressed;
     case SCREEN_ACTIONS: return v->battleWaiting ? v->battlePressed : NO_ACTION;
     case SCREEN_MOVES: return v->battlePressed;
     }

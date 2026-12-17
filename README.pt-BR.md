@@ -48,6 +48,13 @@ controles) ele reutiliza para Kanto.
   quantidades numa lista que você arrasta, e o item grande na tela de cima
   com o que ele faz. USE, GIVE e TOSS vão direto à ação do jogo para aquele
   item; SELECT registra um item-chave.
+- **Aprender golpes**: quando um Pokémon com quatro golpes aprenderia
+  outro, a tela de toque mostra o golpe novo e os quatro que ele sabe; a
+  de cima compara o novo com o escolhido. Toque duas vezes, ou FORGET,
+  para esquecer, ou DON'T LEARN. RELEARN também tem lista de toque: os
+  golpes para relembrar nas cores dos tipos, o escolhido em destaque na
+  tela de cima ao lado dos quatro que ele sabe, e as perguntas com YES e
+  NO.
 - **Movimento suave**: as telas de toque deslizam e aparecem suavemente, os
   botões afundam ao toque, os cartões da equipe seguem o dedo e deslizam
   até o lugar, e HP e dinheiro contam até o novo valor.

@@ -237,6 +237,23 @@ summary screen as if made there with A (`pokemon_summary_screen.c`:
 `CtrLearn_Get`, and `CtrLearn_TakePick` in its select-move handler), so
 what follows is the game's own.
 
+### The move relearner
+
+The move relearner (RELEARN on a picked Pokémon, or the Move Maniac) keeps
+its own screen on the top, but over it the touch panel has its own
+(`3ds_frlg_relearn.inc`). While the list waits the bottom shows the moves
+the Pokémon can remember as rows in their types' colours, with type,
+power and PP, dragged or flicked to scroll, and CANCEL and TEACH; the top
+shows the Pokémon, the move picked (type, power, accuracy, PP and what it
+does) and the four it knows now. Tap a move to pick it and again (or
+TEACH) to teach it; Up and Down, L and R (a page), A and B work too. The
+choice goes back to `learn_move.c` as if made in its list with A
+(`CtrRelearn_Get`, `CtrRelearn_TakePick`; the game's list moves to it, so
+the top shows the move asked about). The relearner's questions stay on
+the bottom screen: the list dimmed, its text box over it, and NO and YES
+(taken by its YES/NO handler); its messages get NEXT. With four moves
+already, the move-learning screen above follows to pick one to forget.
+
 ### Motion
 
 The touch screen moves the way a page with CSS transitions would
