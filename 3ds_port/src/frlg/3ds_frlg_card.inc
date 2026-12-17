@@ -26,10 +26,11 @@
 #define GOTCHA_MIN 150
 #define GOTCHA_MAX 1200
 
-enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG, CARD_ENTRANCE, CARD_ROUTE };
+enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG, CARD_ENTRANCE, CARD_ROUTE, CARD_BOX };
 
 static bool8 PartyCardFrame(void); /* 3ds_frlg_party.inc */
 static bool8 BagCardFrame(void);   /* 3ds_frlg_bag.inc */
+static bool8 BoxCardFrame(void);   /* 3ds_frlg_box.inc */
 static bool8 RouteCardFrame(void); /* 3ds_frlg_route.inc */
 static bool8 EntranceFrame(void);  /* 3ds_frlg_entrance.inc */
 
@@ -302,7 +303,7 @@ static void CardFrame(void)
         }
     }
     sGotchaFrames = 0;
-    if (PartyCardFrame() || BagCardFrame() || RouteCardFrame())
+    if (PartyCardFrame() || BagCardFrame() || BoxCardFrame() || RouteCardFrame())
         return;
     if (sCardKind != CARD_NONE)
     {

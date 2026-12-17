@@ -370,6 +370,7 @@ static void BagResume(bool8 free)
 {
     u8 returned = CtrStartMenu_TakeReturned();
 
+    BoxResumeCheck(returned, free);
     if (returned == REQUEST_BAG)
         sBagResume = TRUE;
     else if (returned != NO_ACTION || gMain.inBattle)

@@ -848,5 +848,5 @@ bool8 CtrBottom_HoldsKeys(void)
 {
     if (sDexHoldKeys && !(CtrInput_Get()->held & CTR_KEY_GAME))
         sDexHoldKeys = FALSE;
-    return sShowDex || sShowOptions || sShowBag || sPartyShown || sDexHoldKeys;
+    return sShowDex || sShowOptions || sShowBag || sShowBox || sPartyShown || sDexHoldKeys;
 }

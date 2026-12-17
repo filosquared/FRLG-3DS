@@ -70,6 +70,8 @@
 #include "decompress.h"
 #include "pokemon_summary_screen.h"
 #include "field_player_avatar.h"
+#include "pokemon_storage_system.h"
+#include "mail_data.h"
 #include <stdio.h>
 
 const u16 *CtrFont_LatinGlyphs(bool8 small, const u8 **widths);
@@ -108,6 +110,7 @@ enum
     SCREEN_DEX,     /* the touch Pokédex (3ds_frlg_dex.inc) */
     SCREEN_OPTIONS, /* the touch OPTIONS page (3ds_frlg_options.inc) */
     SCREEN_BAG,     /* the touch bag (3ds_frlg_bag.inc) */
+    SCREEN_BOX,     /* the touch PC boxes (3ds_frlg_box.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -837,6 +840,10 @@ typedef struct
     s32 bagScroll;
     s16 bagRowDown;
     u32 bagHash;
+    /* SCREEN_BOX */
+    u8 boxNum, boxCursor, boxHeldBox, boxHeldPos, boxPressed, boxOver, boxToast, boxOn;
+    s16 boxDragX, boxDragY; /* the Pokémon under the finger, or -1 */
+    u32 boxHash;
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -886,6 +893,12 @@ static bool8 sShowBag;
 static void ReadBag(View *v);
 static void DrawBag(const View *v);
 static void BagResume(bool8 free);
+/* The touch PC boxes (3ds_frlg_box.inc). */
+static bool8 sShowBox;
+static void ReadBox(View *v);
+static void DrawBox(const View *v);
+static void OpenBox(int partySlot);
+static void BoxResumeCheck(u8 returned, bool8 free);
 /* The item shortcuts (3ds_frlg_shortcuts.inc). */
 static void ReadShortcuts(View *v);
 static void DrawShortcuts(const View *v);
@@ -1478,7 +1491,14 @@ static void ReadView(View *v)
         sShowOptions = FALSE;
     if (sShowBag && (!FieldIsFree() || v->talking))
         sShowBag = FALSE;
+    if (sShowBox && (!FieldIsFree() || v->talking))
+        sShowBox = FALSE;
     BagResume(FieldIsFree() && !v->talking);
+    if (sShowBox)
+    {
+        ReadBox(v);
+        return;
+    }
     if (sShowBag)
     {
         ReadBag(v);
@@ -2841,6 +2861,11 @@ static void Draw(const View *v)
         DrawBag(v);
         return;
     }
+    if (v->screen == SCREEN_BOX)
+    {
+        DrawBox(v);
+        return;
+    }
     DrawHeader(v);
     if (v->screen == SCREEN_MAP)
     {
@@ -3056,6 +3081,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_motion.inc"
 #include "3ds_frlg_party.inc"
 #include "3ds_frlg_bag.inc"
+#include "3ds_frlg_box.inc"
 #include "3ds_frlg_shortcuts.inc"
 #include "3ds_frlg_route.inc"
 
@@ -3184,6 +3210,12 @@ static void HandleTouch(View *v)
     {
         sTouching = FALSE;
         BagTouch(v, input);
+        return;
+    }
+    if (v->screen == SCREEN_BOX)
+    {
+        sTouching = FALSE;
+        BoxTouch(v, input);
         return;
     }
     if (v->screen == SCREEN_OPTIONS)
@@ -3442,6 +3474,10 @@ static bool8 RedrawParts(void)
         if (!RedrawBag(a, b))
             return FALSE;
         break;
+    case SCREEN_BOX:
+        if (!RedrawBox(a, b))
+            return FALSE;
+        break;
     case SCREEN_OPTIONS:
         return FALSE;
     case SCREEN_MAP:
@@ -3587,6 +3623,7 @@ void CtrBottom_SoftReset(void)
     sShowDex = FALSE;
     sShowOptions = FALSE;
     sShowBag = FALSE;
+    sShowBox = FALSE;
     sPartyPick = -1;
     sPartySwap = FALSE;
     sPartyShown = FALSE;

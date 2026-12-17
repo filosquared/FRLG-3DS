@@ -163,10 +163,23 @@ level, and on the right its types, nature, HP, stats, moves with their PP
   (`CtrStartMenu_Open` with `0x10` or `0x20` and the slot).
 - **The extras**: while a Pokémon is picked, the shortcut row gives way to
   three buttons (`3ds_frlg_shortcuts.inc`):
-  - **BOXES** opens the PC's boxes where you stand, on MOVE POKéMON
-    (`0x50`: `pokemon_storage_system_menu.c`'s
-    `CtrPokeStorage_OpenFromField`, whose exit goes back to the field
-    rather than to Bill's PC).
+  - **BOXES** opens the touch PC boxes where you stand
+    (`3ds_frlg_box.inc`): the box as a grid of its 30 places with its name
+    between two arrows, the party beside it, and MOVE, STATS, GAME PC and
+    CLOSE under them. The top screen shows the Pokémon picked as the
+    party's card does (the box's name in its corner), or the box itself
+    for an empty place. Drag a Pokémon onto another place to move it (the
+    two swap when it is taken), across to the party and back, or hold it
+    on an arrow to carry it to the next box; a second tap on a place, MOVE
+    or A takes it up and the next place tapped puts it down. The game's
+    rules hold: the party keeps one Pokémon that can fight, one holding
+    MAIL stays out of the boxes, PP are restored going in and HP coming
+    out. The +Control Pad moves the pick, L and R change boxes, B puts
+    back or closes. **GAME PC** opens the game's own boxes (items, marks,
+    release, wallpaper and names) on the same box (`0x50`:
+    `pokemon_storage_system_menu.c`'s `CtrPokeStorage_OpenFromField`,
+    whose exit goes back to the field), and the touch boxes come back
+    once it closes.
   - **RELEARN** opens the move relearner for the Pokémon picked (`0x60`
     and the slot: `learn_move.c`'s `CtrMoveRelearner_OpenFromField`), free,
     when it has moves to remember; it says how many. The relearner loads

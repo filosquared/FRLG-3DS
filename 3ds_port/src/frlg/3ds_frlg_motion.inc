@@ -78,7 +78,7 @@ static int KindDepth(u8 kind, int *group)
     switch (kind)
     {
     case SCREEN_FIELD: case KIND_PARTY: *group = 1; return 0;
-    case SCREEN_MAP: case SCREEN_DEX: case SCREEN_BAG: case SCREEN_OPTIONS: *group = 1; return 1;
+    case SCREEN_MAP: case SCREEN_DEX: case SCREEN_BAG: case SCREEN_BOX: case SCREEN_OPTIONS: *group = 1; return 1;
     case KIND_DEX_PAGE: *group = 1; return 2;
     case SCREEN_ACTIONS: *group = 2; return 0;
     case SCREEN_MOVES: *group = 2; return 1;
@@ -163,6 +163,7 @@ static u8 PressedSlot(const View *v)
     case SCREEN_MAP: return v->mapPressed;
     case SCREEN_DEX: return v->dexPressed;
     case SCREEN_BAG: return v->bagPressed;
+    case SCREEN_BOX: return v->boxPressed;
     case SCREEN_ACTIONS: return v->battleWaiting ? v->battlePressed : NO_ACTION;
     case SCREEN_MOVES: return v->battlePressed;
     }

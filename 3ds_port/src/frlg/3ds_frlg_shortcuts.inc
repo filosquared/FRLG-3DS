@@ -56,8 +56,7 @@ static void ReadShortcuts(View *v)
 
 /* ── The party's extras, in the row while a Pokémon is picked ──
  *
- * BOXES opens the PC's boxes where you stand (start_menu.c ->
- * pokemon_storage_system, which then returns to the field); RELEARN the
+ * BOXES opens the touch PC boxes where you stand (3ds_frlg_box.inc); RELEARN the
  * move relearner for the Pokémon picked (learn_move.c), free, when it has
  * moves to remember; STATS turns its card on the top screen through its
  * stats, its IVs and its EVs. */
@@ -87,7 +86,7 @@ static bool8 PartyExtraReleased(const View *v, int x, int y)
     switch (hit)
     {
     case PX_BOXES:
-        Request(REQUEST_BOXES);
+        OpenBox(v->partyPick);
         break;
     case PX_RELEARN:
         Request(REQUEST_RELEARN | v->partyPick);

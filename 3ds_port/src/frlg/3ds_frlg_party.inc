@@ -364,9 +364,10 @@ static void CardBar(int x, int y, int w, int h, u32 value, u32 max, u16 colour)
     }
 }
 
-static void DrawPartyCard(int slot)
+/* A Pokémon at large: the party's, or one in the boxes (3ds_frlg_box.inc);
+ * `badge` says where it is, top left. */
+static void DrawMonCard(struct Pokemon *mon, const u8 *badge)
 {
-    struct Pokemon *mon = &gPlayerParty[slot];
     u16 species = GetMonData(mon, MON_DATA_SPECIES);
     bool8 egg = GetMonData(mon, MON_DATA_IS_EGG);
     const int cx = 98, floor = 160, px = 200;
@@ -392,11 +393,13 @@ static void DrawPartyCard(int slot)
     GetMonData(mon, MON_DATA_NICKNAME, name);
     name[POKEMON_NAME_LENGTH] = EOS;
     DrawLabel(&sNormal, egg ? Ascii("EGG", buf, sizeof(buf)) : name, cx, 172, 2, C_WHITE, outline);
-    /* the place in the party, top left */
-    FlatBox(6, 6, 30, 18, 9, C_BLACK, 7);
-    buf[0] = CHAR_0 + slot + 1;
-    buf[1] = EOS;
-    DrawLabel(&sNormal, buf, 21, 8, 1, C_WHITE, outline);
+    /* where it is, top left */
+    int badgeW = StrWidth(&sNormal, badge) + 16;
+
+    if (badgeW < 30)
+        badgeW = 30;
+    FlatBox(6, 6, badgeW, 18, 9, C_BLACK, 7);
+    DrawLabel(&sNormal, badge, 6 + badgeW / 2, 8, 1, C_WHITE, outline);
     if (egg)
     {
         FlatBox(px, 70, 192, 64, 10, C_BLACK, 7);
@@ -504,8 +507,9 @@ static void DrawPartyCard(int slot)
             DrawNumber(&sSmall, value, x + 54, y, best ? C565(0xFF, 0xE0, 0x40) : C_WHITE, C_WHITE_SHADOW);
         }
         /* what the numbers are, by the place in the party */
-        FlatBox(40, 6, 34, 18, 9, tint, 16);
-        DrawLabel(&sSmall, Ascii(iv ? "IVs" : "EVs", buf, sizeof(buf)), 57, 8, 1, C_WHITE, Mix(tint, C_BLACK, 1, 2));
+        FlatBox(10 + badgeW, 6, 34, 18, 9, tint, 16);
+        DrawLabel(&sSmall, Ascii(iv ? "IVs" : "EVs", buf, sizeof(buf)), 27 + badgeW, 8, 1, C_WHITE,
+                  Mix(tint, C_BLACK, 1, 2));
     }
     /* The moves: a pill each in its type's colour, with its PP. */
     {
@@ -551,6 +555,13 @@ static void DrawPartyCard(int slot)
         DrawStrRight(&sSmall, item == ITEM_NONE ? Ascii("None", buf, sizeof(buf)) : ItemId_GetName(item), px + 188, 208,
                      item == ITEM_NONE ? light : C_WHITE, C_WHITE_SHADOW);
     }
+}
+
+static void DrawPartyCard(int slot)
+{
+    u8 badge[2] = {CHAR_0 + slot + 1, EOS};
+
+    DrawMonCard(&gPlayerParty[slot], badge);
 }
 
 /* CardFrame: TRUE while the party's card shows. */

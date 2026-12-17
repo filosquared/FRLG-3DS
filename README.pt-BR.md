@@ -77,8 +77,9 @@ controles) ele reutiliza para Kanto.
   eficácia dos golpes, brilho nos itens escondidos, evoluções por troca no
   Lv. 40, velocidade 1x/2x/3x e SUSPEND (salva, sai e volta direto ao
   jogo). Quando o Repel acaba, o jogo oferece outro, e dá para correr
-  dentro de casas. Com um Pokémon escolhido há BOXES (o PC em qualquer
-  lugar), RELEARN (relembrar golpes) e STATS (IVs e EVs); a mochila tem
+  dentro de casas. Com um Pokémon escolhido há BOXES (as caixas do PC
+  na tela de toque, em qualquer lugar: arraste os Pokémon entre as
+  caixas e o time), RELEARN (relembrar golpes) e STATS (IVs e EVs); a mochila tem
   SORT; o mapa mostra os Pokémon selvagens de cada lugar e quais já foram
   capturados.
 - **Jukebox**: a aba JUKEBOX das opções lista as músicas do jogo; toque

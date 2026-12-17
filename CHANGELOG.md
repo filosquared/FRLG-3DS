@@ -2,6 +2,11 @@
 
 ## FRLG 3DS — unreleased
 
+- Touch PC boxes: BOXES now opens the boxes on both screens. The bottom
+  shows the box as a grid with the party beside it; drag Pokémon between
+  places, in and out of the party, or onto an arrow to carry them to
+  another box. The top shows the Pokémon picked at large (or the box).
+  GAME PC opens the game's own boxes and comes back after.
 - Fixed two crashes on a 3DS in the PC's boxes, both null pointers the GBA
   shrugged off: moving the cursor onto PARTY POKéMON or CLOSE BOX with no
   Pokémon held, and leaving the boxes (the last frame still read the freed
