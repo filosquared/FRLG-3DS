@@ -447,10 +447,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..3801e19c56bdc1e7c6f1c9f785290a3027eb8899
+index 0000000000000000000000000000000000000000..3328a5ac0f5b08ad8464d9452b325fef626b368d
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,36 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -481,6 +481,9 @@ index 0000000000000000000000000000000000000000..3801e19c56bdc1e7c6f1c9f785290a30
 +// runs; the transition is not done until it is.
 +void CtrEntrance_Begin(u8 transitionId);
 +bool8 CtrEntrance_Holding(void);
++// The jukebox (3ds_frlg_jukebox.inc): the song kept in place of every
++// map's own, its bike and surf music too, or 0.
++u16 CtrJukebox_Kept(void);
 +#endif
 +
 +#endif
@@ -3064,10 +3067,16 @@ index 77dd3db45486e6ab52c11222eb592ee7d52ae7dd..81ee7d5e9f2ce78548a80c14324ab854
  {
      gPlttBufferUnfaded[0] = RGB_BLACK;
 diff --git a/src/overworld.c b/src/overworld.c
-index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbda63b0c23 100644
+index 339014da46ae8543143edc99ab72bf7496203a0d..5a5ae6237843d981c710a3161c74a14fa13ae15c 100644
 --- a/src/overworld.c
 +++ b/src/overworld.c
-@@ -439,6 +439,10 @@ static void LoadSaveblockObjEventScripts(void)
+@@ -1,4 +1,5 @@
+ #include "global.h"
++#include "platform.h"
+ #include "gflib.h"
+ #include "bg_regs.h"
+ #include "cable_club.h"
+@@ -439,6 +440,10 @@ static void LoadSaveblockObjEventScripts(void)
      const struct ObjectEventTemplate * src = gMapHeader.events->objectEvents;
      struct ObjectEventTemplate * savObjTemplates = gSaveBlock1Ptr->objectEventTemplates;
  
@@ -3078,7 +3087,7 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbd
      for (i = 0; i < OBJECT_EVENT_TEMPLATES_COUNT; i++)
      {
          savObjTemplates[i].script = src[i].script;
-@@ -706,7 +710,13 @@ void SetContinueGameWarpToDynamicWarp(int unused)
+@@ -706,7 +711,13 @@ void SetContinueGameWarpToDynamicWarp(int unused)
  static const struct MapConnection * GetMapConnection(u8 dir)
  {
      s32 i;
@@ -3093,7 +3102,53 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbd
      const struct MapConnection *connection = gMapHeader.connections->connections;
  
      if (connection == NULL)
-@@ -1308,24 +1318,42 @@ static const struct BgTemplate sOverworldBgTemplates[] = {
+@@ -990,6 +1001,10 @@ void Overworld_SetWarpDestinationFromWarp(struct WarpData * warp)
+ 
+ static u16 GetLocationMusic(struct WarpData * warp)
+ {
++#ifdef PLATFORM_3DS
++    if (CtrJukebox_Kept())
++        return CtrJukebox_Kept();
++#endif
+     return Overworld_GetMapHeaderByGroupAndId(warp->mapGroup, warp->mapNum)->music;
+ }
+ 
+@@ -1036,6 +1051,11 @@ void Overworld_PlaySpecialMapMusic(void)
+ 
+     music = GetCurrLocationDefaultMusic();
+ 
++#ifdef PLATFORM_3DS
++    if (CtrJukebox_Kept())
++        ;
++    else
++#endif
+     if (gSaveBlock1Ptr->savedMusic)
+         music = gSaveBlock1Ptr->savedMusic;
+     else if (TestPlayerAvatarFlags(PLAYER_AVATAR_FLAG_SURFING) && Overworld_MusicCanOverrideMapMusic(MUS_SURF))
+@@ -1096,6 +1116,11 @@ void Overworld_ChangeMusicToDefault(void)
+ void Overworld_ChangeMusicTo(u16 newMusic)
+ {
+     u16 currentMusic = GetCurrentMapMusic();
++#ifdef PLATFORM_3DS
++    // The jukebox's song stays on the bike too.
++    if (CtrJukebox_Kept() && (newMusic == MUS_CYCLING || newMusic == MUS_SURF))
++        return;
++#endif
+     if (currentMusic != newMusic)
+         FadeOutAndPlayNewMapMusic(newMusic, 8);
+ }
+@@ -1192,6 +1217,10 @@ static void ChooseAmbientCrySpecies(void)
+ 
+ bool32 Overworld_MusicCanOverrideMapMusic(u16 music)
+ {
++#ifdef PLATFORM_3DS
++    if (CtrJukebox_Kept())
++        return FALSE;
++#endif
+     if (music == MUS_CYCLING || music == MUS_SURF)
+     {
+         if (gMapHeader.regionMapSectionId == MAPSEC_KANTO_VICTORY_ROAD || gMapHeader.regionMapSectionId == MAPSEC_ROUTE_23 || gMapHeader.regionMapSectionId == MAPSEC_INDIGO_PLATEAU)
+@@ -1308,24 +1337,42 @@ static const struct BgTemplate sOverworldBgTemplates[] = {
      }, {
          .bg = 1,
          .charBaseIndex = 0,
@@ -3136,7 +3191,7 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbd
          .paletteMode = 0,
          .priority = 3,
          .baseTile = 0x000
-@@ -1341,9 +1369,15 @@ static void InitOverworldBgs(void)
+@@ -1341,9 +1388,15 @@ static void InitOverworldBgs(void)
      SetBgAttribute(1, BG_ATTR_MOSAIC, TRUE);
      SetBgAttribute(2, BG_ATTR_MOSAIC, TRUE);
      SetBgAttribute(3, BG_ATTR_MOSAIC, TRUE);
@@ -3152,7 +3207,7 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbd
      SetBgTilemapBuffer(1, gBGTilemapBuffers2);
      SetBgTilemapBuffer(2, gBGTilemapBuffers1);
      SetBgTilemapBuffer(3, gBGTilemapBuffers3);
-@@ -1359,9 +1393,15 @@ static void InitOverworldBgs_NoResetHeap(void)
+@@ -1359,9 +1412,15 @@ static void InitOverworldBgs_NoResetHeap(void)
      SetBgAttribute(1, BG_ATTR_MOSAIC, TRUE);
      SetBgAttribute(2, BG_ATTR_MOSAIC, TRUE);
      SetBgAttribute(3, BG_ATTR_MOSAIC, TRUE);
@@ -3168,7 +3223,7 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..5c529bff37d2b028059201f67534cfbd
      SetBgTilemapBuffer(1, gBGTilemapBuffers2);
      SetBgTilemapBuffer(2, gBGTilemapBuffers1);
      SetBgTilemapBuffer(3, gBGTilemapBuffers3);
-@@ -1446,6 +1486,14 @@ static void DoCB1_Overworld_QuestLogPlayback(void)
+@@ -1446,6 +1505,14 @@ static void DoCB1_Overworld_QuestLogPlayback(void)
      FieldClearPlayerInput(&gQuestLogFieldInput);
  }
  

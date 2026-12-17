@@ -310,7 +310,7 @@ POKéDEX opens a touch Pokédex in place of the game's own
 ### Options
 
 OPTION opens a touch options page in place of the game's own menu
-(`3ds_frlg_options.inc`), with two tabs:
+(`3ds_frlg_options.inc`), with three tabs:
 
 - **GAME**: the game's own options, kept in the save as its menu keeps
   them: TEXT SPEED, BATTLE SCENE, BATTLE STYLE, SOUND and BUTTONS.
@@ -326,10 +326,23 @@ OPTION opens a touch options page in place of the game's own menu
     pauses are half as long (`Cmd_pause`). The animations keep their speed
     and every frame is shown; L and R still fast-forward the battle.
   - **WIDE FIELD** (`zoom_field`): see the wide field above.
+  - **VS SCREENS** (`vs_screens`): see the battle entrances below.
+- **JUKEBOX** (`3ds_frlg_jukebox.inc`): the game's songs in a list you
+  drag or flick, the one playing in green. A tap on a song (or A) plays it
+  now in place of the map's. **KEEP** (or X) keeps it from map to map, on
+  the bike and surfing too, and next time the game starts (`jukebox` in
+  settings.txt): `GetLocationMusic`, `Overworld_PlaySpecialMapMusic`,
+  `Overworld_ChangeMusicTo` and `Overworld_MusicCanOverrideMapMusic`
+  (`overworld.c`) give it in place of the map's song, the bike's and the
+  surf's. **MAP** (or Y) turns KEEP off and goes back to the map's own song.
+  Battles, fanfares and the story's own songs still play over it, as they
+  would over a map's song. Without KEEP, the next map plays its own.
 
 Each row is a label and its choices side by side; a tap on a choice picks
 it, a tap on the label steps to the next. The D-pad moves the pick and
-changes it, A steps it, L and R switch the tab, B and START close it. Like
+changes it, A steps it, L and R switch the tab, B and START close it; in
+the jukebox the D-pad moves through the songs (left and right five at a
+time). Like
 the Pokédex, it holds the game's buttons while open.
 
 ### The region map

@@ -18,13 +18,16 @@
  *   VS SCREENS    a trainer's VS screen, a legendary's reveal, as a battle
  *                 starts (3ds_frlg_entrance.inc)
  *
+ * JUKEBOX, the game's songs to play in place of the map's
+ * (3ds_frlg_jukebox.inc).
+ *
  * Each row is a label and its choices side by side: a tap on a choice
  * picks it. The D-pad moves the pick (up, down) and changes it (left,
  * right); L and R switch the tab; B or START close it. The game gets no
  * buttons while it is open (CtrBottom_HoldsKeys).
  */
 
-enum { OPT_TAB_GAME, OPT_TAB_EXTRAS, OPT_TABS };
+enum { OPT_TAB_GAME, OPT_TAB_EXTRAS, OPT_TAB_JUKEBOX, OPT_TABS };
 enum
 {
     OPT_TEXT_SPEED, OPT_BATTLE_SCENE, OPT_BATTLE_STYLE, OPT_SOUND, OPT_BUTTONS,
@@ -32,7 +35,15 @@ enum
     OPT_COUNT
 };
 /* The taps that are not a choice: the tabs and CLOSE. */
-enum { OPTB_GAME = 0xF0, OPTB_EXTRAS, OPTB_CLOSE };
+enum { OPTB_GAME = 0xF0, OPTB_EXTRAS, OPTB_JUKEBOX, OPTB_CLOSE };
+
+/* The jukebox's tab (3ds_frlg_jukebox.inc). */
+static void JukeOpen(void);
+static void JukeKeys(const CtrInput *input);
+static void JukeMotion(void);
+static void ReadJukebox(View *v);
+static void DrawJukebox(const View *v);
+static bool8 JukeTouch(View *v, const CtrInput *input);
 
 /* m4a_internal.h */
 void SetPokemonCryStereo(u32 val);
@@ -58,13 +69,13 @@ static const struct
     [OPT_VS_SCREENS]   = {"VS SCREENS", {"OFF", "ON"}, 2, "Trainers and legends make an entrance."},
 };
 
-static const u8 sOptFirst[OPT_TABS] = {OPT_TEXT_SPEED, OPT_EXP_SHARE};
-static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_VS_SCREENS};
+static const u8 sOptFirst[OPT_TABS] = {OPT_TEXT_SPEED, OPT_EXP_SHARE, OPT_TEXT_SPEED};
+static const u8 sOptLast[OPT_TABS] = {OPT_BUTTONS, OPT_VS_SCREENS, OPT_TEXT_SPEED};
 
 /* The layout: tabs in the header, a row per option, the help line, CLOSE. */
-#define OPT_TAB_W 76
-#define OPT_TAB_X(t) (6 + (t) * (OPT_TAB_W + 4))
-#define OPT_CLOSE_W 76
+#define OPT_TAB_W 72
+#define OPT_TAB_X(t) (4 + (t) * (OPT_TAB_W + 3))
+#define OPT_CLOSE_W 68
 #define OPT_CLOSE_X (W - 4 - OPT_CLOSE_W)
 #define OPT_ROW_X 6
 #define OPT_ROW_W (W - 12)
@@ -174,6 +185,13 @@ static void OptKeys(const CtrInput *input)
     u16 down = input->down, held = input->held;
     u8 first = sOptFirst[sOptTab], last = sOptLast[sOptTab];
 
+    if (sOptTab == OPT_TAB_JUKEBOX)
+    {
+        JukeKeys(input);
+        down &= ~(DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT | A_BUTTON);
+    }
+    else
+    {
     if (down & (DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT))
         sOptRepeat = 18;
     else if ((held & (DPAD_UP | DPAD_DOWN)) && --sOptRepeat == 0)
@@ -194,10 +212,13 @@ static void OptKeys(const CtrInput *input)
     }
     if (down & A_BUTTON)
         OptSet(sOptCursor, (OptGet(sOptCursor) + 1) % sOptions[sOptCursor].count);
+    }
     if (down & (L_BUTTON | R_BUTTON))
     {
-        sOptTab = (sOptTab + 1) % OPT_TABS;
+        sOptTab = (down & L_BUTTON) ? (sOptTab + OPT_TABS - 1) % OPT_TABS : (sOptTab + 1) % OPT_TABS;
         sOptCursor = sOptFirst[sOptTab];
+        if (sOptTab == OPT_TAB_JUKEBOX)
+            JukeOpen();
         PlaySE(SE_SELECT);
     }
     if (down & (B_BUTTON | START_BUTTON))
@@ -220,6 +241,11 @@ static void ReadOptions(View *v)
     v->optPressed = NO_ACTION;
     for (int o = 0; o < OPT_COUNT; ++o)
         v->optValues[o] = OptGet(o);
+    if (sOptTab == OPT_TAB_JUKEBOX)
+    {
+        JukeMotion();
+        ReadJukebox(v);
+    }
     v->iconFrame = 0;
     v->enabled = 0;
     v->partyOn = FALSE;
@@ -246,7 +272,7 @@ static void DrawOptTab(const View *v, u8 t)
         FlatBox(OPT_TAB_X(t), y, OPT_TAB_W, HEADER_H - 3, 6, C_WHITE, 16);
     else
         FlatBox(OPT_TAB_X(t), y, OPT_TAB_W, HEADER_H - 3, 6, Mix(C_OPT_HEADER_TOP, C_WHITE, 1, 4), 16);
-    DrawStrCentred(&sNormal, Ascii(t == OPT_TAB_GAME ? "GAME" : "EXTRAS", buf, sizeof(buf)),
+    DrawStrCentred(&sNormal, Ascii(t == OPT_TAB_GAME ? "GAME" : t == OPT_TAB_EXTRAS ? "EXTRAS" : "JUKEBOX", buf, sizeof(buf)),
                    OPT_TAB_X(t) + OPT_TAB_W / 2, y + 4, on ? C_OPT_HEADER_BOT : C_WHITE,
                    on ? C_TEXT_SHADOW : C_OPT_HEADER_BOT);
 }
@@ -307,6 +333,11 @@ static void DrawOptions(const View *v)
     u8 first = sOptFirst[v->optTab], last = sOptLast[v->optTab];
 
     DrawOptHeader(v);
+    if (v->optTab == OPT_TAB_JUKEBOX)
+    {
+        DrawJukebox(v);
+        return;
+    }
     for (u8 o = first; o <= last; ++o)
         DrawOptRow(v, o, OPT_ROW_Y(o - first));
     FlatBox(6, OPT_HELP_Y, W - 12, 20, 6, C_BLACK, 7);
@@ -330,6 +361,8 @@ static u8 OptAt(const View *v, int x, int y)
             return OPTB_CLOSE;
         return NO_ACTION;
     }
+    if (v->optTab == OPT_TAB_JUKEBOX)
+        return NO_ACTION;
     for (u8 o = first; o <= last; ++o)
     {
         int ry = OPT_ROW_Y(o - first), cw = OPT_CHOICE_W / sOptions[o].count;
@@ -356,12 +389,14 @@ static void OptTapped(const View *v, int x, int y)
         PlaySE(SE_SELECT);
         return;
     }
-    if (hit == OPTB_GAME || hit == OPTB_EXTRAS)
+    if (hit >= OPTB_GAME && hit < OPTB_GAME + OPT_TABS)
     {
         if (sOptTab != hit - OPTB_GAME)
         {
             sOptTab = hit - OPTB_GAME;
             sOptCursor = sOptFirst[sOptTab];
+            if (sOptTab == OPT_TAB_JUKEBOX)
+                JukeOpen();
             PlaySE(SE_SELECT);
         }
         return;
@@ -375,6 +410,8 @@ static void OptTapped(const View *v, int x, int y)
 
 static void OptTouch(View *v, const CtrInput *input)
 {
+    if (sOptTab == OPT_TAB_JUKEBOX && !sOptTouching && JukeTouch(v, input))
+        return;
     if (input->touchActive)
     {
         if (!sOptTouching)

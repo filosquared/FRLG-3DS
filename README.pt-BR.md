@@ -70,6 +70,9 @@ controles) ele reutiliza para Kanto.
   Strength, Surf, Rock Smash e Waterfall funcionam no mapa, e Fly e Flash
   aparecem no menu da equipe.
 
+- **Jukebox**: a aba JUKEBOX das opções lista as músicas do jogo; toque
+  numa para tocá-la no lugar da música do mapa. KEEP a mantém de mapa em
+  mapa (e da próxima vez); MAP volta para a música do mapa.
 - **Entradas de batalha**: os treinadores começam a batalha com uma tela VS
   no estilo de Black e White, e os Pokémon lendários com uma silhueta que
   se revela num clarão. VS SCREENS nas opções desliga.

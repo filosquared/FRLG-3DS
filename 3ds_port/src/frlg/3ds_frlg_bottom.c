@@ -348,6 +348,7 @@ static const u8 *Ascii(const char *s, u8 *buf, int size)
         else if (c == '.') g = 0xAD;
         else if (c == ',') g = 0xB8;
         else if (c == '-') g = 0xAE;
+        else if (c == '\'') g = CHAR_SGL_QUOTE_RIGHT;
         else if (c == '$') g = CHAR_CURRENCY;
         else if (c == '?') g = CHAR_QUESTION_MARK;
         else if (c == '!') g = CHAR_EXCL_MARK;
@@ -799,6 +800,9 @@ typedef struct
     /* SCREEN_OPTIONS */
     u8 optTab, optCursor, optPressed;
     u8 optValues[12];
+    s32 jukeScroll;       /* the jukebox (3ds_frlg_jukebox.inc) */
+    u16 jukeCursor, jukePlaying, jukeKept;
+    s16 jukeRowDown;
     /* SCREEN_FIELD: the party (3ds_frlg_party.inc) */
     s8 partyPick;     /* the Pokémon picked, or -1: the party's buttons show */
     bool8 partySwap;  /* SWITCH waits for the other card */
@@ -2968,6 +2972,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_options.inc"
 #include "3ds_frlg_card.inc"
 #include "3ds_frlg_entrance.inc"
+#include "3ds_frlg_jukebox.inc"
 #include "3ds_frlg_motion.inc"
 #include "3ds_frlg_party.inc"
 #include "3ds_frlg_bag.inc"

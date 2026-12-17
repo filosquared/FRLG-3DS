@@ -2,6 +2,12 @@
 
 ## FRLG 3DS — unreleased
 
+- A jukebox: OPTION's new JUKEBOX tab lists the game's songs to drag or
+  flick through; a tap plays one in place of the map's song. KEEP keeps it
+  playing from map to map, on the bike and surfing too, and next time the
+  game starts; MAP goes back to the map's own song. Battles and the story's
+  songs still play as before.
+
 - Battle entrances after Black and White's: a trainer battle opens on a VS
   screen on the top screen, split on a slant in the trainer's colours (a
   Gym Leader's or Elite Four member's type, the Champion's gold, the
