@@ -505,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..866e3b72dbcea711474309c92e92fd38fe62b1f9
+index 0000000000000000000000000000000000000000..f90ca0548772b3d3e6160953b7eb040f9243582d
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,61 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -558,6 +558,11 @@ index 0000000000000000000000000000000000000000..866e3b72dbcea711474309c92e92fd38
 +enum { CTR_BOX_PC_OPEN, CTR_BOX_PC_CLOSED, CTR_BOX_PC_GAME };
 +void CtrBox_OpenFromPc(u8 option);
 +u8 CtrBox_PcState(void);
++// The touch move-learning screen (3ds_frlg_learn.inc) and the summary
++// screen it stands over (pokemon_summary_screen.c).
++struct Pokemon;
++bool8 CtrLearn_Get(struct Pokemon **mon, u16 *newMove, bool8 *forgetOnly, bool8 *ready);
++u8 CtrLearn_TakePick(void);
 +void CtrMoveRelearner_OpenFromField(u8 slot);
 +void CtrSuspend_Quit(void);
 +bool8 CtrResume_Take(void);
@@ -8463,7 +8468,7 @@ index fdc5250c347a304547f613b5ed8685157341345a..3501a922ca8023284d23ec2f7b05cdfb
      ScrollBackground();
      UpdateCloseBoxButtonFlash();
 diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
-index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..2284a7836f44eca01df43f8e0f713b3940344367 100644
+index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..7fec868a5dd626149556249c590cc8b01ffacd15 100644
 --- a/src/pokemon_summary_screen.c
 +++ b/src/pokemon_summary_screen.c
 @@ -3123,6 +3123,12 @@ static void VBlankCB_PokemonSummaryScreen(void)
@@ -8479,6 +8484,59 @@ index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..2284a7836f44eca01df43f8e0f713b39
      if (sMonSummaryScreen->flippingPages == FALSE)
          return;
  
+@@ -3775,6 +3781,26 @@ static u8 PokeSum_CanForgetSelectedMove(void)
+     return TRUE;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The touch move-learning screen (3ds_frlg_learn.inc) over this one while a
++// move is to be forgotten: who, the move to learn (0 for the Move Deleter),
++// and whether the screen takes a choice now.
++bool8 CtrLearn_Get(struct Pokemon **mon, u16 *newMove, bool8 *forgetOnly, bool8 *ready)
++{
++    if (sMonSummaryScreen == NULL
++        || (gMain.callback2 != CB2_RunPokemonSummaryScreen && gMain.callback2 != CB2_SetUpPSS)
++        || (sMonSummaryScreen->mode != PSS_MODE_SELECT_MOVE && sMonSummaryScreen->mode != PSS_MODE_FORGET_MOVE))
++        return FALSE;
++    *mon = &sMonSummaryScreen->currentMon;
++    *forgetOnly = sMonSummaryScreen->mode == PSS_MODE_FORGET_MOVE;
++    *newMove = *forgetOnly ? MOVE_NONE : sMonSummaryScreen->moveIds[4];
++    *ready = gMain.callback2 == CB2_RunPokemonSummaryScreen && !gPaletteFade.active
++          && gTasks[sMonSummaryScreen->inputHandlerTaskId].func == Task_InputHandler_SelectOrForgetMove
++          && sMonSummaryScreen->selectMoveInputHandlerState == 2;
++    return TRUE;
++}
++#endif
++
+ static void Task_InputHandler_SelectOrForgetMove(u8 taskId)
+ {
+     u8 i;
+@@ -3793,6 +3819,25 @@ static void Task_InputHandler_SelectOrForgetMove(u8 taskId)
+         }
+         break;
+     case 2:
++#ifdef PLATFORM_3DS
++        // A move chosen on the touch screen: as if picked here with A (4:
++        // keep them all). An HM it won't take is refused there already.
++        {
++            u8 pick = CtrLearn_TakePick();
++
++            if (pick <= 4)
++            {
++                sMoveSelectionCursorPos = pick;
++                if (pick == 4 || PokeSum_CanForgetSelectedMove() == TRUE)
++                {
++                    sMoveSwapCursorPos = pick;
++                    gSpecialVar_0x8005 = sMoveSwapCursorPos;
++                    sMonSummaryScreen->selectMoveInputHandlerState = 6;
++                }
++                break;
++            }
++        }
++#endif
+         if (JOY_NEW(DPAD_UP))
+         {
+             if (sMoveSelectionCursorPos > 0)
 diff --git a/src/region_map.c b/src/region_map.c
 index d65f99fefa2c3a4bff11a69e674894bfd9a51374..393572d06f7f207621dc29598761b544f5d5fb03 100644
 --- a/src/region_map.c

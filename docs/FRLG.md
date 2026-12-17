@@ -221,6 +221,22 @@ on SELECT.
   pick, left and right (or L and R) change pockets, A uses, SELECT registers
   and B or START closes.
 
+### Learning a move
+
+When a Pokémon with four moves would learn another (a level, a TM or HM,
+the move relearner, an evolution), or the Move Deleter asks which to
+forget, the game opens its summary screen on the moves; over it the touch
+panel shows its own screen (`3ds_frlg_learn.inc`). The bottom has the new
+move across the top, the four moves as pills in their types' colours with
+their PP (an HM marked), and DON'T LEARN (CANCEL for the Move Deleter) and
+FORGET. The top shows the Pokémon beside the new move and the one picked:
+type, power, accuracy, PP and what each does. Tap a move to pick it and
+again (or FORGET) to forget it; the +Control Pad, A and B work too. An HM
+can't be picked to forget, as in the game. The choice goes back to the
+summary screen as if made there with A (`pokemon_summary_screen.c`:
+`CtrLearn_Get`, and `CtrLearn_TakePick` in its select-move handler), so
+what follows is the game's own.
+
 ### Motion
 
 The touch screen moves the way a page with CSS transitions would

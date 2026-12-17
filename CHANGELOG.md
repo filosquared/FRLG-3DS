@@ -2,6 +2,10 @@
 
 ## FRLG 3DS — unreleased
 
+- Move learning on both screens: when a Pokémon with four moves would learn
+  another (or at the Move Deleter), the touch screen shows the new move and
+  the four it knows, and the top compares the new move with the one picked.
+  Tap twice or FORGET to forget it; DON'T LEARN keeps them all. HMs stay.
 - Touch PC boxes: BOXES now opens the boxes on both screens. The bottom
   shows the box as a grid with the party beside it; drag Pokémon between
   places, in and out of the party, or onto an arrow to carry them to
