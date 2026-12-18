@@ -2,6 +2,11 @@
 
 ## FRLG 3DS — unreleased
 
+- The game's own party menu on the touch screen: using or giving an item,
+  switching in battle, a move tutor and the like show the party as the
+  field's cards under the game's question; tap a card twice to choose it,
+  its menu (SHIFT, SUMMARY, ITEM...) as big buttons, and UP/DOWN/OK/BACK
+  for messages. The top screen shows the Pokémon picked at large.
 - Fixed a crash in battle on moves that shake the screen or a Pokémon
   (Rock Throw, Rock Slide, Metal Claw, Dragon Claw, Ancient Power,
   Superpower, Barrage, Snore): the animation rebuilt an address from two

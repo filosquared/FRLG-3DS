@@ -43,7 +43,10 @@ controles) ele reutiliza para Kanto.
 - **Equipe de toque**: toque num Pokémon para escolhê-lo: a tela de cima o
   mostra grande, com tipos, HP, atributos, natureza, habilidade, item e
   golpes. Arraste um cartão sobre outro para trocá-los de lugar, ou use
-  SWITCH; SUMMARY e PARTY abrem as telas do próprio jogo nele.
+  SWITCH; SUMMARY e PARTY abrem as telas do próprio jogo nele. O menu de
+  equipe do próprio jogo (usar um item, trocar na batalha, um tutor de
+  golpes) mostra os mesmos cartões: toque duas vezes num deles para
+  escolhê-lo, e o menu dele (SHIFT/SUMMARY/ITEM) vira botões grandes.
 - **Mochila de toque**: BAG mostra os bolsos na tela de toque, com ícones e
   quantidades numa lista que você arrasta, e o item grande na tela de cima
   com o que ele faz. USE, GIVE e TOSS vão direto à ação do jogo para aquele

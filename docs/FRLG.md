@@ -240,6 +240,22 @@ so what follows is the game's own. While the list or the menu waits the
 game's buttons are held: the +Control Pad moves the pick (left and right,
 or L and R, change pockets), A chooses and B closes or cancels.
 
+### The game's own party menu
+
+Wherever the game opens its own party menu (using or giving an item, a TM
+or an evolution stone, switching in battle, a move tutor, choosing Pokémon
+for a link battle) the touch panel shows the party as the field's cards
+(`3ds_frlg_gameparty.inc`) under the game's question, and the top screen
+shows the Pokémon picked at large. A tap picks a card and a second tap
+chooses it; CANCEL closes the menu, and CONFIRM appears when several are
+chosen. "Do what with this POKéMON?" (SHIFT, SUMMARY, ITEM, the field
+moves...) becomes a row of buttons. Anything else (a message, YES/NO) gets
+UP, DOWN, OK and BACK, which press the game's keys. Each choice goes to
+`party_menu.c` as if made by hand (`CtrPartyMenu_Get`, `CtrPartyMenu_Send`),
+so what follows is the game's own. While a Pokémon or an entry is being
+chosen the game's buttons are held: the +Control Pad moves the pick, A
+chooses, B cancels and START confirms.
+
 ### Learning a move
 
 When a Pokémon with four moves would learn another (a level, a TM or HM,

@@ -24,11 +24,13 @@
 
 #define GP_BTN_Y (CARD_Y(4) + CARD_H + 8)
 #define GP_BTN_H (H - 4 - GP_BTN_Y)
-#define GP_MENU_COLS 4
-#define GP_MENU_W ((W - 8 - (GP_MENU_COLS - 1) * 4) / GP_MENU_COLS)
-#define GP_MENU_H ((GP_BTN_H - 4) / 2)
-#define GP_MENU_X(i) (4 + ((i) % GP_MENU_COLS) * (GP_MENU_W + 4))
-#define GP_MENU_Y(i) (GP_BTN_Y + ((i) / GP_MENU_COLS) * (GP_MENU_H + 4))
+/* the menu's entries: one row of up to four, else two rows */
+#define GP_MENU_COLS(n) ((n) <= 1 ? 1 : (n) <= 4 ? (n) : ((n) + 1) / 2)
+#define GP_MENU_ROWS(n) ((n) <= 4 ? 1 : 2)
+#define GP_MENU_W(n) ((W - 8 - (GP_MENU_COLS(n) - 1) * 4) / GP_MENU_COLS(n))
+#define GP_MENU_H(n) ((GP_BTN_H - (GP_MENU_ROWS(n) - 1) * 4) / GP_MENU_ROWS(n))
+#define GP_MENU_X(i, n) (4 + ((i) % GP_MENU_COLS(n)) * (GP_MENU_W(n) + 4))
+#define GP_MENU_Y(i, n) (GP_BTN_Y + ((i) / GP_MENU_COLS(n)) * (GP_MENU_H(n) + 4))
 #define GP_MENU_MAX 8
 #define GP_PAD 4
 #define GP_PAD_W ((W - 8 - (GP_PAD - 1) * 4) / GP_PAD)
@@ -68,7 +70,7 @@ static u8 GpAt(const View *v, int x, int y)
         break;
     case CTR_PMENU_MENU:
         for (int i = 0; i < v->gpMenuCount; ++i)
-            if (Inside(x, y, GP_MENU_X(i), GP_MENU_Y(i), GP_MENU_W, GP_MENU_H))
+            if (Inside(x, y, GP_MENU_X(i, v->gpMenuCount), GP_MENU_Y(i, v->gpMenuCount), GP_MENU_W(v->gpMenuCount), GP_MENU_H(v->gpMenuCount)))
                 return GP_BUTTON | i;
         break;
     default:
@@ -121,8 +123,8 @@ static void GpKeys(const View *v)
 
         if (n == 0)
             return;
-        if (down & DPAD_UP) p -= GP_MENU_COLS;
-        if (down & DPAD_DOWN) p += GP_MENU_COLS;
+        if (down & DPAD_UP) p -= GP_MENU_COLS(n);
+        if (down & DPAD_DOWN) p += GP_MENU_COLS(n);
         if (down & DPAD_LEFT) p -= 1;
         if (down & DPAD_RIGHT) p += 1;
         p = (p % n + n) % n;
@@ -240,9 +242,19 @@ static bool8 ReadGameParty(View *v)
 
 /* ── Drawing ── */
 
+/* Writes POKéMON at dst; returns the end. */
+static u8 *GpPokemonWord(u8 *dst)
+{
+    u8 buf[8];
+
+    Ascii("POKeMON", buf, sizeof(buf));
+    buf[3] = CHAR_e_ACUTE;
+    return StringCopy(dst, buf);
+}
+
 static void DrawGamePartyButtons(const View *v)
 {
-    u8 buf[16];
+    u8 buf[32];
 
     switch (v->gpPhase)
     {
@@ -265,11 +277,11 @@ static void DrawGamePartyButtons(const View *v)
         {
             bool8 last = i == v->gpMenuCount - 1;
             u16 c = last ? C_CANCEL : i == 0 ? C_FIGHT : i == 1 ? C_BAG : i == 2 ? C_POKEMON : C_RUN;
-            int x = GP_MENU_X(i), y = GP_MENU_Y(i);
+            int n = v->gpMenuCount, x = GP_MENU_X(i, n), y = GP_MENU_Y(i, n), w = GP_MENU_W(n), h = GP_MENU_H(n);
 
             if (i == v->gpMenuPick)
-                FlatBox(x - 2, y - 2, GP_MENU_W + 4, GP_MENU_H + 4, 9, C565(0xF8, 0xD8, 0x60), 16);
-            LabelButtonLevel(x, y, GP_MENU_W, GP_MENU_H, c, TRUE, i < PRESS_SLOTS ? v->press[i] : 0, v->gpMenu[i]);
+                FlatBox(x - 2, y - 2, w + 4, h + 4, 9, C565(0xF8, 0xD8, 0x60), 16);
+            LabelButtonLevel(x, y, w, h, c, TRUE, i < PRESS_SLOTS ? v->press[i] : 0, v->gpMenu[i]);
         }
         break;
     default:
@@ -290,17 +302,30 @@ static void DrawGameParty(const View *v)
     FillRect(0, HEADER_H - 1, W, 1, C_HEADER_LINE);
     if (v->gpPrompt != NULL)
     {
+        u8 out[160];
+        int n = 0;
+
         StringExpandPlaceholders(text, v->gpPrompt);
-        for (int i = 0; text[i] != EOS; ++i)
-            if (text[i] == CHAR_NEWLINE)
-                text[i] = CHAR_SPACE;
-        DrawLabel(&sNormal, text, W / 2, 5, 1, C_WHITE, C_BLACK);
+        /* the font here has no PK MN glyphs: POKéMON spelt out */
+        for (int i = 0; text[i] != EOS && n < (int)sizeof(out) - 8; ++i)
+        {
+            if (text[i] == CHAR_PK && text[i + 1] == CHAR_MN)
+            {
+                n += GpPokemonWord(out + n) - (out + n);
+                ++i;
+            }
+            else
+                out[n++] = text[i] == CHAR_NEWLINE ? CHAR_SPACE : text[i];
+        }
+        out[n] = EOS;
+        DrawLabel(&sNormal, out, W / 2, 5, 1, C_WHITE, C_BLACK);
     }
     else
     {
-        u8 buf[32];
+        u8 buf[16];
 
-        DrawLabel(&sNormal, Ascii("POKeMON", buf, sizeof(buf)), W / 2, 5, 1, C_WHITE, C_BLACK);
+        *GpPokemonWord(buf) = EOS;
+        DrawLabel(&sNormal, buf, W / 2, 5, 1, C_WHITE, C_BLACK);
     }
     for (int i = 0; i < PARTY_SIZE; ++i)
         DrawCard(i, &v->party[i], v->iconFrame, v->cardLook[i], v->cardLevel[i]);
