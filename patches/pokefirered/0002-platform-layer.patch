@@ -1531,7 +1531,7 @@ index a6392be9a91cd8171d920ff45c684b627b0c98b1..76c366ba0835fadbac9135a35d853506
      if (!(textFlags & 0x80))
      {
 diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
-index 67f90a37044db87091b2174f78fe1e31ad2ef10d..f8ad28e3e5ace83df32b68beca616ea276f113b1 100644
+index 67f90a37044db87091b2174f78fe1e31ad2ef10d..e73593a78c7449381070973a57314ede5187b9d7 100644
 --- a/src/battle_script_commands.c
 +++ b/src/battle_script_commands.c
 @@ -1,4 +1,7 @@
@@ -1601,6 +1601,42 @@ index 67f90a37044db87091b2174f78fe1e31ad2ef10d..f8ad28e3e5ace83df32b68beca616ea2
          if (++gPauseCounterBattle >= value)
          {
              gPauseCounterBattle = 0;
+@@ -3846,12 +3878,22 @@ static void Cmd_endselectionscript(void)
+     *(gBattlerAttacker + gBattleStruct->selectionScriptFinished) = TRUE;
+ }
+ 
++#ifdef PORTABLE
++static const u16 sAnimArgumentNone = 0;
++#endif
++
+ static void Cmd_playanimation(void)
+ {
+     const u16 *argumentPtr;
+ 
+     gActiveBattler = GetBattlerForBattleScript(gBattlescriptCurrInstr[1]);
+     argumentPtr = T2_READ_PTR(gBattlescriptCurrInstr + 3);
++#ifdef PORTABLE
++    // Scripts leave the argument out as NULL; a GBA reads 0 from the BIOS
++    // there, other systems fault.
++    if (argumentPtr == NULL)
++        argumentPtr = &sAnimArgumentNone;
++#endif
+ 
+     if (gBattlescriptCurrInstr[2] == B_ANIM_STATS_CHANGE
+      || gBattlescriptCurrInstr[2] == B_ANIM_SNATCH_MOVE
+@@ -3897,6 +3939,12 @@ static void Cmd_playanimation_var(void)
+     gActiveBattler = GetBattlerForBattleScript(gBattlescriptCurrInstr[1]);
+     animationIdPtr = T2_READ_PTR(gBattlescriptCurrInstr + 2);
+     argumentPtr = T2_READ_PTR(gBattlescriptCurrInstr + 6);
++#ifdef PORTABLE
++    // Scripts leave the argument out as NULL; a GBA reads 0 from the BIOS
++    // there, other systems fault.
++    if (argumentPtr == NULL)
++        argumentPtr = &sAnimArgumentNone;
++#endif
+ 
+     if (*animationIdPtr == B_ANIM_STATS_CHANGE
+      || *animationIdPtr == B_ANIM_SNATCH_MOVE
 diff --git a/src/battle_transition.c b/src/battle_transition.c
 index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..0de847ee82225d09be9baad79ed065e968d52dc2 100644
 --- a/src/battle_transition.c

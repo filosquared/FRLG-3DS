@@ -2,6 +2,10 @@
 
 ## FRLG 3DS — unreleased
 
+- Fixed a crash in battle when an animation without an argument played:
+  weather carrying on (rain, sun, sandstorm, hail), Leftovers and berries
+  taking effect, a Smoke Ball or a Focus Band. The battle scripts leave that
+  argument as NULL, which a GBA reads harmlessly and a 3DS does not.
 - The game's own party menu on the touch screen: using or giving an item,
   switching in battle, a move tutor and the like show the party as the
   field's cards under the game's question; tap a card twice to choose it,
