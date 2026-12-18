@@ -2,6 +2,10 @@
 
 ## FRLG 3DS — unreleased
 
+- The summary screen on the touch screen: INFO, SKILLS and MOVES as tabs,
+  the party as small cards to go straight to a Pokémon, the moves as rows in
+  their types' colours (tap for the details, SWAP and tap another to
+  reorder), and PREV, NEXT and CLOSE. The game's own keys keep working.
 - Fixed a crash on Sludge and Acid: their animation asks for the third
   frame of a one-frame list, which on a GBA happened to land on the Sludge
   Bomb splash; that frame is now in the list, so it looks the same.

@@ -256,6 +256,19 @@ so what follows is the game's own. While a Pokémon or an entry is being
 chosen the game's buttons are held: the +Control Pad moves the pick, A
 chooses, B cancels and START confirms.
 
+### The summary screen
+
+While the game's summary screen is up (SUMMARY from the party, the game's
+party menu or the PC boxes) the top screen stays the game's own and the
+touch panel works it (`3ds_frlg_summary.inc`): INFO, SKILLS and MOVES as
+tabs; on INFO and SKILLS the party as small cards to go straight to a
+Pokémon; on MOVES the four moves as rows in their types' colours, a tap
+opening that move's details, where SWAP picks it up and a tap on another
+puts it there. PREV, NEXT and CLOSE (BACK on the details) sit along the
+bottom. The panel works by pressing the game's own keys one at a time while
+the screen takes them (`CtrSummary_Get` reports the page, the Pokémon and the
+cursor), so the game's buttons keep working alongside.
+
 ### Learning a move
 
 When a Pokémon with four moves would learn another (a level, a TM or HM,

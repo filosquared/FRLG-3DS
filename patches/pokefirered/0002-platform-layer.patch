@@ -505,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..4d8981b0039f483d97187f00b2598d79511c23a2
+index 0000000000000000000000000000000000000000..6a329ad2257c2c0956756b35dae87d374d7372af
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,83 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -582,6 +582,9 @@ index 0000000000000000000000000000000000000000..4d8981b0039f483d97187f00b2598d79
 +bool8 CtrPartyMenu_Get(u8 *phase, bool8 *ready, u8 *cursor, u8 *flags, const u8 **prompt);
 +void CtrPartyMenu_Send(u8 phase, u8 pick);
 +u8 CtrPartyMenu_Actions(const u8 **names, u8 max);
++struct Pokemon;
++bool8 CtrSummary_Get(struct Pokemon **mon, u8 *page, u8 *index, u8 *count, bool8 *party,
++                     u8 *moveCursor, bool8 *swapping, bool8 *ready);
 +void CtrMoveRelearner_OpenFromField(u8 slot);
 +void CtrSuspend_Quit(void);
 +bool8 CtrResume_Take(void);
@@ -9001,7 +9004,7 @@ index fdc5250c347a304547f613b5ed8685157341345a..3501a922ca8023284d23ec2f7b05cdfb
      ScrollBackground();
      UpdateCloseBoxButtonFlash();
 diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
-index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..7fec868a5dd626149556249c590cc8b01ffacd15 100644
+index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..18d58943c5bfc7b99feb7e37e895656f1f1fb91f 100644
 --- a/src/pokemon_summary_screen.c
 +++ b/src/pokemon_summary_screen.c
 @@ -3123,6 +3123,12 @@ static void VBlankCB_PokemonSummaryScreen(void)
@@ -9017,7 +9020,7 @@ index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..7fec868a5dd626149556249c590cc8b0
      if (sMonSummaryScreen->flippingPages == FALSE)
          return;
  
-@@ -3775,6 +3781,26 @@ static u8 PokeSum_CanForgetSelectedMove(void)
+@@ -3775,6 +3781,65 @@ static u8 PokeSum_CanForgetSelectedMove(void)
      return TRUE;
  }
  
@@ -9041,10 +9044,49 @@ index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..7fec868a5dd626149556249c590cc8b0
 +}
 +#endif
 +
++#ifdef PLATFORM_3DS
++// The touch summary (3ds_frlg_summary.inc): the Pokémon shown, the page,
++// which of the list it is, the move cursor on the moves' details, and
++// whether the screen takes a key now. The touch screen works it by pressing
++// the game's own keys, so this only reports.
++bool8 CtrSummary_Get(struct Pokemon **mon, u8 *page, u8 *index, u8 *count, bool8 *party,
++                     u8 *moveCursor, bool8 *swapping, bool8 *ready)
++{
++    TaskFunc func;
++
++    if (sMonSummaryScreen == NULL || gMain.callback2 != CB2_RunPokemonSummaryScreen
++        || sMonSummaryScreen->mode == PSS_MODE_SELECT_MOVE || sMonSummaryScreen->mode == PSS_MODE_FORGET_MOVE)
++        return FALSE;
++    func = gTasks[sMonSummaryScreen->inputHandlerTaskId].func;
++    if (!gTasks[sMonSummaryScreen->inputHandlerTaskId].isActive
++        || (func != Task_InputHandler_Info && func != Task_HandleInput_SelectMove
++            && func != Task_FlipPages_FromInfo && func != Task_BackOutOfSelectMove))
++        return FALSE;
++    *mon = &sMonSummaryScreen->currentMon;
++    *page = sMonSummaryScreen->curPageIndex;
++    *index = sLastViewedMonIndex;
++    *count = sMonSummaryScreen->lastIndex + 1;
++    *party = !sMonSummaryScreen->isBoxMon && sMonSummaryScreen->mode == PSS_MODE_NORMAL;
++    *moveCursor = sMoveSelectionCursorPos;
++    *swapping = sMonSummaryScreen->isSwappingMoves;
++    if (gPaletteFade.active)
++        *ready = FALSE;
++    else if (func == Task_InputHandler_Info)
++        *ready = sMonSummaryScreen->state3270 == PSS_STATE3270_HANDLEINPUT
++              && !FuncIsActiveTask(Task_PokeSum_FlipPages)
++              && !FuncIsActiveTask(Task_PokeSum_SwitchDisplayedPokemon);
++    else if (func == Task_HandleInput_SelectMove)
++        *ready = sMonSummaryScreen->selectMoveInputHandlerState == 0;
++    else
++        *ready = FALSE;
++    return TRUE;
++}
++#endif
++
  static void Task_InputHandler_SelectOrForgetMove(u8 taskId)
  {
      u8 i;
-@@ -3793,6 +3819,25 @@ static void Task_InputHandler_SelectOrForgetMove(u8 taskId)
+@@ -3793,6 +3858,25 @@ static void Task_InputHandler_SelectOrForgetMove(u8 taskId)
          }
          break;
      case 2:

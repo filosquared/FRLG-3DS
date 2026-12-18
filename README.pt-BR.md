@@ -47,6 +47,8 @@ controles) ele reutiliza para Kanto.
   equipe do próprio jogo (usar um item, trocar na batalha, um tutor de
   golpes) mostra os mesmos cartões: toque duas vezes num deles para
   escolhê-lo, e o menu dele (SHIFT/SUMMARY/ITEM) vira botões grandes.
+  A tela de resumo ganha abas INFO/SKILLS/MOVES, a equipe em cartões para
+  pular entre eles e os golpes em linhas para ver detalhes ou reordenar.
 - **Mochila de toque**: BAG mostra os bolsos na tela de toque, com ícones e
   quantidades numa lista que você arrasta, e o item grande na tela de cima
   com o que ele faz. USE, GIVE e TOSS vão direto à ação do jogo para aquele
