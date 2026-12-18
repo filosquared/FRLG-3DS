@@ -118,6 +118,7 @@ enum
     SCREEN_GAMEBAG, /* the game's own bag (3ds_frlg_gamebag.inc) */
     SCREEN_GAMEPARTY, /* the game's own party menu (3ds_frlg_gameparty.inc) */
     SCREEN_SUMMARY, /* the game's summary screen (3ds_frlg_summary.inc) */
+    SCREEN_ITEMLIST, /* the shop, TM Case and Berry Pouch (3ds_frlg_itemlist.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -875,6 +876,11 @@ typedef struct
     u8 sumPage, sumIndex, sumCount, sumCursor, sumLevel, sumDown, sumPressed;
     bool8 sumParty, sumSwapping, sumEgg;
     u8 sumName[POKEMON_NAME_LENGTH + 1];
+    /* SCREEN_ITEMLIST (the list in the bag* fields) */
+    u8 ilKind, ilPhase, ilMenuCount, ilMenuPick;
+    bool8 ilCanClose;
+    u32 ilMoney;
+    const u8 *ilMenu[CTR_ITEMLIST_MENU_MAX];
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -954,6 +960,10 @@ static bool8 RedrawGameParty(const View *a, const View *b);
 static bool8 ReadSummary(View *v);
 static void DrawSummary(const View *v);
 static bool8 RedrawSummary(const View *a, const View *b);
+/* The shop, TM Case and Berry Pouch (3ds_frlg_itemlist.inc). */
+static bool8 ReadItemList(View *v);
+static void DrawItemList(const View *v);
+static bool8 RedrawItemList(const View *a, const View *b);
 /* The item shortcuts (3ds_frlg_shortcuts.inc). */
 static void ReadShortcuts(View *v);
 static void DrawShortcuts(const View *v);
@@ -1455,7 +1465,7 @@ static void ReadView(View *v)
     v->cableIp = CtrCable_Address();
     if (ReadKeyboard(v))
         return;
-    if (ReadLearn(v) || ReadRelearn(v) || ReadGameBag(v) || ReadGameParty(v) || ReadSummary(v))
+    if (ReadLearn(v) || ReadRelearn(v) || ReadGameBag(v) || ReadGameParty(v) || ReadSummary(v) || ReadItemList(v))
         return;
     /* Oak's speech, before the game is under way: only its messages. */
     if (CtrOakSpeech_Running())
@@ -2914,6 +2924,11 @@ static void Draw(const View *v)
         DrawSummary(v);
         return;
     }
+    if (v->screen == SCREEN_ITEMLIST)
+    {
+        DrawItemList(v);
+        return;
+    }
     if (v->screen == SCREEN_KEYBOARD)
     {
         DrawKeyboard(v);
@@ -3181,6 +3196,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_gamebag.inc"
 #include "3ds_frlg_gameparty.inc"
 #include "3ds_frlg_summary.inc"
+#include "3ds_frlg_itemlist.inc"
 #include "3ds_frlg_shortcuts.inc"
 #include "3ds_frlg_route.inc"
 
@@ -3317,7 +3333,7 @@ static void HandleTouch(View *v)
         BoxTouch(v, input);
         return;
     }
-    if (v->screen == SCREEN_LEARN || v->screen == SCREEN_RELEARN || v->screen == SCREEN_GAMEBAG || v->screen == SCREEN_GAMEPARTY || v->screen == SCREEN_SUMMARY) /* their Read has had it */
+    if (v->screen == SCREEN_LEARN || v->screen == SCREEN_RELEARN || v->screen == SCREEN_GAMEBAG || v->screen == SCREEN_GAMEPARTY || v->screen == SCREEN_SUMMARY || v->screen == SCREEN_ITEMLIST) /* their Read has had it */
     {
         sTouching = FALSE;
         return;
@@ -3600,6 +3616,10 @@ static bool8 RedrawParts(void)
         if (!RedrawSummary(a, b))
             return FALSE;
         break;
+    case SCREEN_ITEMLIST:
+        if (!RedrawItemList(a, b))
+            return FALSE;
+        break;
     case SCREEN_OPTIONS:
         return FALSE;
     case SCREEN_MAP:
@@ -3751,6 +3771,7 @@ void CtrBottom_SoftReset(void)
     sRelearnShown = sRelearnHold = FALSE;
     sGbShown = sGbHold = FALSE;
     sGpShown = sGpHold = FALSE;
+    sIlShown = FALSE;
     sSumShown = FALSE;
     sPartyPick = -1;
     sPartySwap = FALSE;

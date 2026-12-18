@@ -2,6 +2,12 @@
 
 ## FRLG 3DS — unreleased
 
+- A shop's buy list, the TM Case and the Berry Pouch on the touch screen,
+  looking like the touch bag: rows with icons, prices or counts (TMs and HMs
+  as their moves, in their types' colours), dragged to scroll; tap a row
+  twice (or BUY/SELECT) to choose it, the item's menu as buttons, and
+  +1/-1/+10/OK/BACK for amounts and questions. The top screen shows the item
+  picked at large, with a shop's price and a TM's power, accuracy and PP.
 - The summary screen on the touch screen: INFO, SKILLS and MOVES as tabs,
   the party as small cards to go straight to a Pokémon, the moves as rows in
   their types' colours (tap for the details, SWAP and tap another to

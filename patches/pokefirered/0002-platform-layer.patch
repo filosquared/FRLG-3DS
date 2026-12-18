@@ -505,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..6a329ad2257c2c0956756b35dae87d374d7372af
+index 0000000000000000000000000000000000000000..af053193d4ebb479298dfda618e71a0f6156d5d5
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,108 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -585,6 +585,31 @@ index 0000000000000000000000000000000000000000..6a329ad2257c2c0956756b35dae87d37
 +struct Pokemon;
 +bool8 CtrSummary_Get(struct Pokemon **mon, u8 *page, u8 *index, u8 *count, bool8 *party,
 +                     u8 *moveCursor, bool8 *swapping, bool8 *ready);
++/* Lists and menus the touch screen picks in (list_menu.c, menu.c). */
++enum { CTR_LIST_MOVE, CTR_LIST_CHOOSE, CTR_LIST_CANCEL };
++void CtrList_Send(u8 listTaskId, u8 act, u16 row);
++void CtrList_Drop(void);
++u16 CtrList_Row(u8 listTaskId);
++#define CTR_MENU_NONE (-100)
++#define CTR_MENU_CANCEL (-101)
++void CtrMenu_Send(s8 pick);
++void CtrMenu_Drop(void);
++s8 CtrMenu_Cursor(void);
++/* The shop's buy list, the TM Case and the Berry Pouch (3ds_frlg_itemlist.inc). */
++enum { CTR_ITEMLIST_SHOP, CTR_ITEMLIST_TMCASE, CTR_ITEMLIST_BERRIES };
++enum { CTR_ITEMLIST_LIST, CTR_ITEMLIST_MENU, CTR_ITEMLIST_BUSY };
++#define CTR_ITEMLIST_MAX 64
++#define CTR_ITEMLIST_MENU_MAX 4
++struct CtrItemList
++{
++    u8 kind, phase, listTask, count, menuCount;
++    bool8 ready, canClose;
++    u16 items[CTR_ITEMLIST_MAX];
++    const u8 *menu[CTR_ITEMLIST_MENU_MAX];
++};
++bool8 CtrShop_GetList(struct CtrItemList *list);
++bool8 CtrTmCase_GetList(struct CtrItemList *list);
++bool8 CtrBerryPouch_GetList(struct CtrItemList *list);
 +void CtrMoveRelearner_OpenFromField(u8 slot);
 +void CtrSuspend_Quit(void);
 +bool8 CtrResume_Take(void);
@@ -1698,6 +1723,53 @@ index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..0de847ee82225d09be9baad79ed065e9
          FREE_AND_SET_NULL(sTransitionData);
          DestroyTask(taskId);
          return TRUE;
+diff --git a/src/berry_pouch.c b/src/berry_pouch.c
+index 545d1450cde43135f0caba9b55b95e9a6fe6c468..fcc67abec6ece6eedb10f79aca1b40221b8536d3 100644
+--- a/src/berry_pouch.c
++++ b/src/berry_pouch.c
+@@ -1527,3 +1527,42 @@ static void SpriteCB_BerryPouchWaitWobbleAnim(struct Sprite *sprite)
+         sprite->callback = SpriteCallbackDummy;
+     }
+ }
++
++#ifdef PLATFORM_3DS
++#include "platform.h"
++// The touch Berry Pouch (3ds_frlg_itemlist.inc): the berries, and whether
++// the list or a berry's menu waits, or the game asks something else.
++bool8 CtrBerryPouch_GetList(struct CtrItemList *l)
++{
++    u8 taskId;
++    u16 i;
++
++    if (gMain.callback2 != CB2_BerryPouchIdle || sResources == NULL)
++        return FALSE;
++    l->kind = CTR_ITEMLIST_BERRIES;
++    l->canClose = sStaticCnt.type != BERRYPOUCH_FROMBERRYCRUSH;
++    l->menuCount = 0;
++    l->listTask = 0xFF;
++    l->ready = FALSE;
++    l->count = sResources->listMenuNumItems < CTR_ITEMLIST_MAX ? sResources->listMenuNumItems : CTR_ITEMLIST_MAX;
++    for (i = 0; i < l->count; i++)
++        l->items[i] = gBagPockets[POCKET_BERRY_POUCH - 1].itemSlots[i].itemId;
++    if ((taskId = FindTaskIdByFunc(Task_BerryPouchMain)) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_LIST;
++        l->listTask = gTasks[taskId].data[0];
++        l->ready = !gPaletteFade.active && IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else if (FindTaskIdByFunc(Task_NormalContextMenu_HandleInput) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_MENU;
++        for (i = 0; i < sContextMenuNumOptions && i < CTR_ITEMLIST_MENU_MAX; i++)
++            l->menu[i] = sContextMenuActions[sContextMenuOptions[i]].text;
++        l->menuCount = i;
++        l->ready = IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else
++        l->phase = CTR_ITEMLIST_BUSY;
++    return TRUE;
++}
++#endif
 diff --git a/src/bg.c b/src/bg.c
 index aa11ae01f87242edecc5656bb6649b04e319357a..c709f1cd7bbdd83fac12dcfabbacfcb9f0d50e7c 100644
 --- a/src/bg.c
@@ -3124,6 +3196,97 @@ index 84506bf0e9a2374bbd8b06c6e78e03905927d17a..b262df9e59cae36ae5d4bc454590d161
  
      SetWirelessCommType1();
      InitRFUAPI();
+diff --git a/src/list_menu.c b/src/list_menu.c
+index 36b81faec0de5f45d38c539954e3e22fe35aa51a..cf09e5a7bae8517e44aa01c9c23c0d75050af1ac 100644
+--- a/src/list_menu.c
++++ b/src/list_menu.c
+@@ -10,6 +10,9 @@
+ #include "strings.h"
+ #include "pokemon_icon.h"
+ #include "constants/songs.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ 
+ struct MysteryGiftLinkMenuStruct
+ {
+@@ -163,10 +166,76 @@ u8 ListMenuInitInRect(const struct ListMenuTemplate *listMenuTemplate, const str
+     return taskId;
+ }
+ 
++#ifdef PLATFORM_3DS
++// A row tapped on the touch screen (3ds_frlg_itemlist.inc): the list's
++// cursor taken there as if by the +Control Pad and, for CHOOSE, the row
++// chosen as if by A. Only for the list it was sent to, the next time that
++// list reads its input.
++static u8 sCtrListTask = 0xFF, sCtrListAct;
++static u16 sCtrListRow;
++
++void CtrList_Send(u8 listTaskId, u8 act, u16 row)
++{
++    sCtrListTask = listTaskId;
++    sCtrListAct = act;
++    sCtrListRow = row;
++}
++
++void CtrList_Drop(void)
++{
++    sCtrListTask = 0xFF;
++}
++
++u16 CtrList_Row(u8 listTaskId)
++{
++    struct ListMenu *list = (struct ListMenu *)gTasks[listTaskId].data;
++
++    return list->cursorPos + list->itemsAbove;
++}
++
++static bool8 CtrList_Take(u8 listTaskId, struct ListMenu *list, s32 *result)
++{
++    u16 row = sCtrListRow, at, guard;
++
++    if (sCtrListTask != listTaskId)
++        return FALSE;
++    sCtrListTask = 0xFF;
++    *result = LIST_NOTHING_CHOSEN;
++    if (sCtrListAct == CTR_LIST_CANCEL)
++    {
++        *result = LIST_CANCEL;
++        return TRUE;
++    }
++    if (row >= list->template.totalItems)
++        return TRUE;
++    at = list->cursorPos + list->itemsAbove;
++    for (guard = 0; at != row && guard < 4; guard++)
++    {
++        u16 by = row > at ? row - at : at - row;
++
++        ListMenuChangeSelection(list, TRUE, by > 255 ? 255 : by, row > at);
++        if (list->cursorPos + list->itemsAbove == at)
++            break;
++        at = list->cursorPos + list->itemsAbove;
++    }
++    if (sCtrListAct == CTR_LIST_CHOOSE && at == row)
++        *result = list->template.items[at].index;
++    return TRUE;
++}
++#endif
++
+ s32 ListMenu_ProcessInput(u8 listTaskId)
+ {
+     struct ListMenu *list = (struct ListMenu *)gTasks[listTaskId].data;
+ 
++#ifdef PLATFORM_3DS
++    {
++        s32 result;
++
++        if (CtrList_Take(listTaskId, list, &result))
++            return result;
++    }
++#endif
+     if (JOY_NEW(A_BUTTON))
+     {
+         return list->template.items[list->cursorPos + list->itemsAbove].index;
 diff --git a/src/load_save.c b/src/load_save.c
 index 8b723dd044c6024b3671bb890b25b56a53f99ec5..3e54ff587e4d85ebc70fecb044513170b417daba 100644
 --- a/src/load_save.c
@@ -3364,6 +3527,100 @@ index 5cef7c46ea5dcaccbdb3698909e9fc23e7d00b9c..feba1f163cbee8c4914acb6189f3a778
      {
          PlaySE(SE_SELECT);
          IsWirelessAdapterConnected(); // called for its side effects only
+diff --git a/src/menu.c b/src/menu.c
+index 9ee9968cbce6a271e37cee856234a38c07904537..6d85be43383df0d538b76424eb5bbdb36ec151b4 100644
+--- a/src/menu.c
++++ b/src/menu.c
+@@ -5,6 +5,9 @@
+ #include "strings.h"
+ #include "text_window.h"
+ #include "constants/songs.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ 
+ struct Menu
+ {
+@@ -339,8 +342,55 @@ u8 Menu_GetCursorPos(void)
+     return sMenu.cursorPos;
+ }
+ 
++#ifdef PLATFORM_3DS
++// An entry tapped on the touch screen: the cursor taken there and the entry
++// chosen, as if by the +Control Pad and A (CTR_MENU_CANCEL: as if by B).
++static s8 sCtrMenuPick = CTR_MENU_NONE;
++
++void CtrMenu_Send(s8 pick)
++{
++    sCtrMenuPick = pick;
++}
++
++void CtrMenu_Drop(void)
++{
++    sCtrMenuPick = CTR_MENU_NONE;
++}
++
++s8 CtrMenu_Cursor(void)
++{
++    return sMenu.cursorPos;
++}
++
++static bool8 CtrMenu_Take(s8 *result)
++{
++    s8 pick = sCtrMenuPick;
++
++    if (pick == CTR_MENU_NONE)
++        return FALSE;
++    sCtrMenuPick = CTR_MENU_NONE;
++    if (pick == CTR_MENU_CANCEL)
++    {
++        *result = MENU_B_PRESSED;
++        return TRUE;
++    }
++    if (pick < sMenu.minCursorPos || pick > sMenu.maxCursorPos)
++        return FALSE;
++    if (pick != sMenu.cursorPos)
++        Menu_MoveCursorNoWrapAround(pick - sMenu.cursorPos);
++    if (!sMenu.APressMuted)
++        PlaySE(SE_SELECT);
++    *result = sMenu.cursorPos;
++    return TRUE;
++}
++#define CTR_MENU_TAKE() do { s8 r_; if (CtrMenu_Take(&r_)) return r_; } while (0)
++#else
++#define CTR_MENU_TAKE() do { } while (0)
++#endif
++
+ s8 Menu_ProcessInput(void)
+ {
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
+@@ -370,6 +420,7 @@ s8 Menu_ProcessInputNoWrapAround(void)
+ {
+     u8 oldPos = sMenu.cursorPos;
+ 
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
+@@ -397,6 +448,7 @@ s8 Menu_ProcessInputNoWrapAround(void)
+ 
+ s8 Menu_ProcessInput_other(void)
+ {
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
+@@ -426,6 +478,7 @@ s8 Menu_ProcessInputNoWrapAround_other(void)
+ {
+     u8 oldPos = sMenu.cursorPos;
+ 
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
 diff --git a/src/multiboot.c b/src/multiboot.c
 index b44c421dc565ad1750c30f60afb5b5c61a10fee8..93cb72b26b5766f47ef7a2c36034e948d798c706 100644
 --- a/src/multiboot.c
@@ -9338,6 +9595,47 @@ index 97b695ee2f6fca80a3b78f52f6a444f696fe5814..1e5bd10e52c32cc6e28ea2f6d85efe2a
      return FALSE;
  }
  
+diff --git a/src/shop.c b/src/shop.c
+index 3d6b1cde422435be57497efb98479da067db38fa..4b108a55ec7ff307f5754bcbd11bef74f65f7941 100644
+--- a/src/shop.c
++++ b/src/shop.c
+@@ -1143,3 +1143,36 @@ void CreateDecorationShop2Menu(const u16 *itemsForSale)
+     SetShopMenuCallback(ScriptContext_Enable);
+ }
+ 
++#ifdef PLATFORM_3DS
++#include "platform.h"
++// The touch buy list (3ds_frlg_itemlist.inc): what is sold, and whether the
++// list waits for a pick or the game asks something (how many, YES/NO).
++bool8 CtrShop_GetList(struct CtrItemList *l)
++{
++    u8 taskId;
++    u16 i;
++
++    if (gMain.callback2 != CB2_BuyMenu || sShopMenuListMenu == NULL)
++        return FALSE;
++    l->kind = CTR_ITEMLIST_SHOP;
++    l->canClose = TRUE;
++    l->menuCount = 0;
++    l->count = sShopData.itemCount < CTR_ITEMLIST_MAX ? sShopData.itemCount : CTR_ITEMLIST_MAX;
++    for (i = 0; i < l->count; i++)
++        l->items[i] = sShopData.itemList[i];
++    taskId = FindTaskIdByFunc(Task_BuyMenu);
++    if (taskId != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_LIST;
++        l->listTask = gTasks[taskId].tListTaskId;
++        l->ready = !gPaletteFade.active;
++    }
++    else
++    {
++        l->phase = CTR_ITEMLIST_BUSY;
++        l->listTask = 0xFF;
++        l->ready = FALSE;
++    }
++    return TRUE;
++}
++#endif
 diff --git a/src/sprite.c b/src/sprite.c
 index d0198d53004775c8664dcccf57833e178833776e..bb4114111d1208c6000970120e26292dd31cf635 100644
 --- a/src/sprite.c
@@ -10100,6 +10398,54 @@ index e425ccb181b52d1f0827785e76c1793c2b2d693d..1b32bd8ec5f70aee81a011ffa111e334
              switch (renderCmd)
              {
              case RENDER_PRINT:
+diff --git a/src/tm_case.c b/src/tm_case.c
+index 8975761a51626fe62533fab389ca4ed704f74434..011086b439ace1382edd5faa311e263df44a7526 100644
+--- a/src/tm_case.c
++++ b/src/tm_case.c
+@@ -1735,3 +1735,43 @@ static void LoadDiscTypePalettes(void)
+     spritePalette.tag = TAG_DISC;
+     LoadSpritePalette(&spritePalette);
+ }
++
++#ifdef PLATFORM_3DS
++#include "platform.h"
++// The touch TM Case (3ds_frlg_itemlist.inc): the TMs and HMs, and whether
++// the list or the TM's menu waits, or the game asks something else.
++bool8 CtrTmCase_GetList(struct CtrItemList *l)
++{
++    u8 taskId;
++    u16 i;
++
++    if (gMain.callback2 != CB2_Idle || sTMCaseDynamicResources == NULL
++     || sTMCaseStaticResources.menuType == TMCASE_POKEDUDE)
++        return FALSE;
++    l->kind = CTR_ITEMLIST_TMCASE;
++    l->canClose = TRUE;
++    l->menuCount = 0;
++    l->listTask = 0xFF;
++    l->ready = FALSE;
++    l->count = sTMCaseDynamicResources->numTMs < CTR_ITEMLIST_MAX ? sTMCaseDynamicResources->numTMs : CTR_ITEMLIST_MAX;
++    for (i = 0; i < l->count; i++)
++        l->items[i] = gBagPockets[POCKET_TM_CASE - 1].itemSlots[i].itemId;
++    if ((taskId = FindTaskIdByFunc(Task_HandleListInput)) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_LIST;
++        l->listTask = gTasks[taskId].tListTaskId;
++        l->ready = !gPaletteFade.active && IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else if (FindTaskIdByFunc(Task_ContextMenu_HandleInput) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_MENU;
++        for (i = 0; i < sTMCaseDynamicResources->numMenuActions && i < CTR_ITEMLIST_MENU_MAX; i++)
++            l->menu[i] = sMenuActions[sTMCaseDynamicResources->menuActionIndices[i]].text;
++        l->menuCount = i;
++        l->ready = IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else
++        l->phase = CTR_ITEMLIST_BUSY;
++    return TRUE;
++}
++#endif
 diff --git a/src/trainer_card.c b/src/trainer_card.c
 index ab959d6c45b89fed49fa1db3fb970e0d40044c30..c23295f26bbc0e9dcb61ac30a805eb8437fee45a 100644
 --- a/src/trainer_card.c

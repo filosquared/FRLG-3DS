@@ -269,6 +269,25 @@ bottom. The panel works by pressing the game's own keys one at a time while
 the screen takes them (`CtrSummary_Get` reports the page, the Pokémon and the
 cursor), so the game's buttons keep working alongside.
 
+### The shop, the TM Case and the Berry Pouch
+
+A shop's buy list, the TM Case and the Berry Pouch look like the touch bag
+(`3ds_frlg_itemlist.inc`): the bottom lists what is sold or kept, each row
+with its icon, name and price or how many there are (a TM or HM as its move,
+its number and its type), dragged or flicked to scroll; the top shows the
+item picked at large (a shop's price, how many are in the bag and how many
+the money buys; a TM's type, power, accuracy and PP). A tap picks a row and
+the game's cursor goes there too; a second tap, or BUY or SELECT, chooses
+it; CLOSE closes. A TM's or berry's menu (USE, GIVE, TOSS, EXIT) becomes the
+side buttons; anything else the game asks (how many, YES/NO, a message) gets
++1, -1, +10, OK and BACK. The picks go to the game's own list and menu code
+(`list_menu.c`: `CtrList_Send`, taken in `ListMenu_ProcessInput`; `menu.c`:
+`CtrMenu_Send`, taken by the menus' input functions), as if made with the
++Control Pad and A, so what follows is the game's own; `CtrShop_GetList`,
+`CtrTmCase_GetList` and `CtrBerryPouch_GetList` report what each screen
+lists and what it waits for. Nothing is held, so the game's buttons work as
+ever and the list follows its cursor.
+
 ### Learning a move
 
 When a Pokémon with four moves would learn another (a level, a TM or HM,

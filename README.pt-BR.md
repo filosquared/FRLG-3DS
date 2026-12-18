@@ -55,7 +55,9 @@ controles) ele reutiliza para Kanto.
   item; SELECT registra um item-chave. A mochila do próprio jogo (BAG do
   START, batalhas, dar itens, vender em lojas, o PC de itens) fica igual:
   toque num item para escolhê-lo, o menu dele vira botões, e +1/-1/+10/OK/
-  BACK para quantidades e perguntas.
+  BACK para quantidades e perguntas. A lista de compras das lojas, o TM
+  Case e o Berry Pouch ficam iguais, com preços, os TMs como seus golpes nas
+  cores dos tipos e o item grande na tela de cima.
 - **Aprender golpes**: quando um Pokémon com quatro golpes aprenderia
   outro, a tela de toque mostra o golpe novo e os quatro que ele sabe; a
   de cima compara o novo com o escolhido. Toque duas vezes, ou FORGET,
