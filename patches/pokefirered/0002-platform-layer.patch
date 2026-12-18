@@ -929,6 +929,23 @@ index a76ad1fa242a529498d595d0fbc718c52802cd5b..7732e61215d4f5f76f7bbe39c0275e96
          var0 = sprite->data[5] - 2;
          if (var0 < 2)
              for (i = 0; i < gBattlersCount; ++i)
+diff --git a/src/battle_anim_poison.c b/src/battle_anim_poison.c
+index d22696a579092c081837b6f815a173d51ee6121f..55afd3c08e6d763d290e97111badc7c0ccaeb60c 100644
+--- a/src/battle_anim_poison.c
++++ b/src/battle_anim_poison.c
+@@ -58,6 +58,12 @@ static const union AnimCmd sAnim_SludgeBombHit[] =
+ static const union AnimCmd *const sAnims_PoisonProjectile[] =
+ {
+     sAnim_PoisonProjectile,
++#ifdef PORTABLE
++    // Sludge and Acid start anim 2 of this one-entry table. On the GBA that
++    // reads on into the next tables (in ROM order): the Sludge Bomb hit frame.
++    sAnim_AcidPoisonDroplet,
++    sAnim_SludgeBombHit,
++#endif
+ };
+ 
+ static const union AnimCmd *const sAnims_AcidPoisonDroplet[] =
 diff --git a/src/battle_anim_special.c b/src/battle_anim_special.c
 index 23eb9ebe4f7444c16764bbd11b0da088d41c596d..56ef48993c63bf90cfa79093647e6d5bc9dfe964 100644
 --- a/src/battle_anim_special.c

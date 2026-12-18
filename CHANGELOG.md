@@ -2,6 +2,9 @@
 
 ## FRLG 3DS — unreleased
 
+- Fixed a crash on Sludge and Acid: their animation asks for the third
+  frame of a one-frame list, which on a GBA happened to land on the Sludge
+  Bomb splash; that frame is now in the list, so it looks the same.
 - Fixed a crash in battle when an animation without an argument played:
   weather carrying on (rain, sun, sandstorm, hail), Leftovers and berries
   taking effect, a Smoke Ball or a Focus Band. The battle scripts leave that
