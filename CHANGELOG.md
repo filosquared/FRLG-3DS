@@ -2,6 +2,10 @@
 
 ## FRLG 3DS — unreleased
 
+- Fixed a crash in battle on moves that shake the screen or a Pokémon
+  (Rock Throw, Rock Slide, Metal Claw, Dragon Claw, Ancient Power,
+  Superpower, Barrage, Snore): the animation rebuilt an address from two
+  halves and sign-extended the lower one.
 - The game's own bag on the touch screen: wherever it opens (START's BAG,
   battles, giving an item, selling at a shop, the item PC) the bottom
   screen shows the pockets as tabs and the items as a list to drag and
