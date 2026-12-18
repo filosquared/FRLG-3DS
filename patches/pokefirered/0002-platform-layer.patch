@@ -1,6 +1,104 @@
 FireRed 3DS changes to pret/pokefirered ce6406d8c2eaf46d543c8a2606de0c3cb1951982: platform layer
 Generated from the port tree; apply with tools/bootstrap.py --game firered.
 
+diff --git a/data/scripts/repel.inc b/data/scripts/repel.inc
+index 97bf963b9be5f40ceed9c450cc614b9ce5a0ce3f..3c664484ea515fff2e65353a0eded214ff82b0de 100644
+--- a/data/scripts/repel.inc
++++ b/data/scripts/repel.inc
+@@ -1,6 +1,29 @@
+ EventScript_RepelWoreOff::
++	@ 3DS: another Repel when one wears off, if the Bag has one
++	special CtrShouldOfferAnotherRepel
++	goto_if_eq VAR_RESULT, FALSE, EventScript_RepelWoreOffOnly
++	lockall
++	message Text_RepelWoreOff
++	waitmessage
++	waitbuttonpress
++	msgbox Text_CtrUseAnotherRepel, MSGBOX_YESNO
++	goto_if_eq VAR_RESULT, NO, EventScript_RepelWoreOffDone
++	special CtrUseAnotherRepel
++	playse SE_REPEL
++	message gText_PlayerUsedVar2
++	waitmessage
++	waitse
++EventScript_RepelWoreOffDone:
++	closemessage
++	releaseall
++	end
++
++EventScript_RepelWoreOffOnly:
+ 	msgbox Text_RepelWoreOff, MSGBOX_SIGN
+ 	end
+ 
+ Text_RepelWoreOff::
+ 	.string "REPEL's effect wore off…$"
++
++Text_CtrUseAnotherRepel::
++	.string "Use another {STR_VAR_1}?$"
+diff --git a/data/sound_data.s b/data/sound_data.s
+index cd33950e1703a742759e3e03780dd61548e02bff..a0db73f4e8635fcf2892879e9a0756982c622b85 100644
+--- a/data/sound_data.s
++++ b/data/sound_data.s
+@@ -9,5 +9,7 @@
+ 	.include "sound/music_player_table.inc"
+ 	.include "sound/song_table.inc"
+ 	.include "sound/direct_sound_data.inc"
++	@ 3DS: the instruments of the songs from other games
++	.include "sound/ext_sound.inc"
+ 
+ 	.align 2
+diff --git a/data/specials.inc b/data/specials.inc
+index d880bf6b9dc9fd765f0b85e6d698411e3da81d5d..7d034faf5fa57ac303bae895aaafbdfe3406d3ac 100644
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -452,4 +452,7 @@ gSpecials::
+ 	def_special UpdateLoreleiDollCollection
+ 	def_special LoopWingFlapSound
+ 	def_special CreateEnemyEventMon
++	@ 3DS: the Repel prompt (data/scripts/repel.inc, item_use.c)
++	def_special CtrShouldOfferAnotherRepel
++	def_special CtrUseAnotherRepel
+ gSpecialsEnd::
+diff --git a/include/battle_interface.h b/include/battle_interface.h
+index 067436c058122146f1035d894bfae2778e49840d..01a1e70e13239e2ec907f4f4f242d44a59445712 100644
+--- a/include/battle_interface.h
++++ b/include/battle_interface.h
+@@ -87,4 +87,21 @@ void UpdateNickInHealthbox(u8 spriteId, struct Pokemon *mon);
+ void TryAddPokeballIconToHealthbox(u8 spriteId, u8);
+ s32 MoveBattleBar(u8 battler, u8 healthboxSpriteId, u8 whichBar, u8 arg3);
+ 
++#ifdef PLATFORM_3DS
++// The 3DS shows each battler's name, level, HP, status and EXP in bands
++// over and under the battle on the top screen, in place of the healthboxes.
++struct CtrBattlerInfo
++{
++    u8 name[POKEMON_NAME_LENGTH + 1];
++    u16 species;
++    u8 level, gender, type1, type2;
++    bool8 caught, opponent;
++    u32 status;
++    s32 hp, maxHP, exp, expMax; // as the healthbox shows them, draining
++};
++extern bool8 gCtrHideHealthboxes;
++bool8 CtrBattle_Info(u8 battler, struct CtrBattlerInfo *info);
++bool8 CtrBattle_IsHealthboxSprite(const struct Sprite *sprite);
++#endif
++
+ #endif // GUARD_BATTLE_INTERFACE_H
+diff --git a/include/battle_message.h b/include/battle_message.h
+index ef5cbcd8853b5c28a113452edd00d984374559fa..d8de9362871e85e796a788809de546056e7fbac7 100644
+--- a/include/battle_message.h
++++ b/include/battle_message.h
+@@ -215,6 +215,9 @@ void BattleHandleAddTextPrinter(const u8 *text, u8 arg1);
+ void SetPpNumbersPaletteInMoveSelection(void);
+ u8 GetCurrentPpToMaxPpState(u8 currentPp, u8 maxPp);
+ void BattlePutTextOnWindow(const u8 *text, u8 windowId_flags);
++#ifdef PLATFORM_3DS
++extern bool8 gCtrBattleInstantText;
++#endif
+ bool8 BattleStringShouldBeColored(u16);
+ 
+ extern struct BattleMsgData *gBattleMsgDataPtr;
 diff --git a/include/gba/defines.h b/include/gba/defines.h
 index 5521e942c00cc2c263b842ae7608dfb7ac881a76..be4d352fcd6d64560396a30ade771cb8c4b60166 100644
 --- a/include/gba/defines.h
@@ -346,8 +444,41 @@ index 77155b09014aa854fcf87260e6ad2969e222da53..24e6787e8aef197f456c4a7c370dd0a2
 +#endif /* PORT_BRIDGE */
 +
  #endif // GUARD_GLOBAL_H
+diff --git a/include/item_menu.h b/include/item_menu.h
+index 1a8e4c5673b85c9f138f741ec2d9aced1e38871e..a46407b532755e1c45ecc5943f4412cee3184f1b 100644
+--- a/include/item_menu.h
++++ b/include/item_menu.h
+@@ -41,4 +41,8 @@ void PocketCalculateInitialCursorPosAndItemsAbove(u8 pocketId);
+ void GoToBagMenu(u8 menuType, u8 pocket, MainCallback callback);
+ bool8 UseRegisteredKeyItemOnField(void);
+ 
++#ifdef PLATFORM_3DS
++void CtrBagMenu_Prepare(u8 pocket, u16 index, u8 action);
++#endif
++
+ #endif //GUARD_ITEM_MENU_H
+diff --git a/include/naming_screen.h b/include/naming_screen.h
+index b03c6cebfa1f6f7f3664751f46e77cb9a287babb..c3001218ef8d5c8aaa070b75e05fdf029855d11e 100644
+--- a/include/naming_screen.h
++++ b/include/naming_screen.h
+@@ -11,4 +11,15 @@
+ 
+ void DoNamingScreen(u8 templateNum, u8 *destBuffer, u16 monSpecies, u16 monGender, u32 monPersonality, MainCallback returnCallback);
+ 
++#ifdef PLATFORM_3DS
++// Typing on the touch screen: a character key is CTR_NAMING_KEY_CHAR | its
++// character code.
++#define CTR_NAMING_KEY_KIND   0xFF00
++#define CTR_NAMING_KEY_CHAR   0x0100
++#define CTR_NAMING_KEY_DELETE 0x0200
++#define CTR_NAMING_KEY_OK     0x0300
++bool8 CtrNaming_Get(const u8 **title, const u8 **text, u8 *maxChars);
++void CtrNaming_Key(u16 key);
++#endif
++
+ #endif // GUARD_NAMING_SCREEN_H
 diff --git a/include/party_menu.h b/include/party_menu.h
-index 97379910fab331543138558150d88fd9e9ea6a19..8370628fd41105954a70688c93a47cc6d5a6a833 100644
+index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab10aab652 100644
 --- a/include/party_menu.h
 +++ b/include/party_menu.h
 @@ -55,6 +55,11 @@ void ItemUseCB_MedicineStep(u8 taskId, TaskFunc func);
@@ -362,12 +493,22 @@ index 97379910fab331543138558150d88fd9e9ea6a19..8370628fd41105954a70688c93a47cc6
  bool8 IsMoveHm(u16 move);
  bool8 MonKnowsMove(struct Pokemon *mon, u16 move);
  void ItemUseCB_TMHM(u8 taskId, TaskFunc func);
+@@ -63,6 +68,9 @@ void ItemUseCB_SacredAsh(u8 taskId, TaskFunc func);
+ void ItemUseCB_EvolutionStone(u8 taskId, TaskFunc func);
+ u8 GetItemEffectType(u16 item);
+ void CB2_PartyMenuFromStartMenu(void);
++#ifdef PLATFORM_3DS
++void CtrPartyMenu_FromStartMenuAt(u8 slot);
++#endif
+ void CB2_ChooseMonToGiveItem(void);
+ void ChooseMonToGiveMailFromMailbox(void);
+ void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..ee52ae424234e3635a98a22ae204297d9f4a389d
+index 0000000000000000000000000000000000000000..af053193d4ebb479298dfda618e71a0f6156d5d5
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,108 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -380,6 +521,100 @@ index 0000000000000000000000000000000000000000..ee52ae424234e3635a98a22ae204297d
 +/* Interleaved stereo in fixed point, 1 << 23 to full scale; the count is in bytes. */
 +void Platform_QueueAudio(s32 *audioBuffer, s32 samplesPerFrame);
 +u16 Platform_GetKeyInput(void);
++
++#ifdef PLATFORM_3DS
++// The touch OPTIONS page's own options (3ds_frlg_options.inc).
++bool8 CtrOption_ExpShare(void);
++bool8 CtrOption_RunAlways(void);
++bool8 CtrOption_FastBattles(void); // 0 off, 1 fast, 2 max
++// The catch's show (3ds_frlg_card.inc): the "Gotcha!" card on the top
++// screen once the ball has clicked shut.
++void CtrCatch_Caught(u16 species, bool8 shiny);
++// The naming screen's subject, for its card on the top screen.
++bool8 CtrNaming_Subject(u8 *templateNum, u16 *species, u32 *personality, u8 *gender);
++u8 CtrStartMenu_TakeReturned(void);
++bool8 CtrBag_TakePending(u8 *pocket, u16 *index, u8 *action);
++// Battle entrances (3ds_frlg_entrance.inc): a VS screen for a trainer, a
++// reveal for a legendary, on the top screen while the battle transition
++// runs; the transition is not done until it is.
++void CtrEntrance_Begin(u8 transitionId);
++bool8 CtrEntrance_Holding(void);
++// The jukebox (3ds_frlg_jukebox.inc): the song kept in place of every
++// map's own, its bike and surf music too, or 0.
++u16 CtrJukebox_Kept(void);
++// The ASSIST options (3ds_frlg_options.inc).
++bool8 CtrOption_HiddenItems(void);
++bool8 CtrOption_InstantText(void);
++bool8 CtrOption_TradeEvos(void);
++// Hidden item shine (itemfinder.c), each frame the field is free.
++void CtrHiddenItems_Sparkle(void);
++// The bottom screen's item shortcuts (3ds_frlg_shortcuts.inc): the item a
++// slot would use, and its use from the field, as SELECT's (item_menu.c).
++u16 CtrShortcut_Item(u8 slot);
++bool8 CtrField_UseItem(u16 item);
++void CtrPokeStorage_OpenFromField(void);
++// The touch boxes (3ds_frlg_box.inc) opened by Bill's PC's menu for one of
++// its Pokémon options; CtrBox_PcState says how they closed.
++enum { CTR_BOX_PC_OPEN, CTR_BOX_PC_CLOSED, CTR_BOX_PC_GAME };
++void CtrBox_OpenFromPc(u8 option);
++u8 CtrBox_PcState(void);
++// The touch move-learning screen (3ds_frlg_learn.inc) and the summary
++// screen it stands over (pokemon_summary_screen.c).
++struct Pokemon;
++bool8 CtrLearn_Get(struct Pokemon **mon, u16 *newMove, bool8 *forgetOnly, bool8 *ready);
++u8 CtrLearn_TakePick(void);
++enum { CTR_RELEARN_LIST, CTR_RELEARN_ASK, CTR_RELEARN_BUSY };
++bool8 CtrRelearn_Get(struct Pokemon **mon, const u16 **moves, u8 *count, u8 *phase, bool8 *ready, const u8 **text);
++u8 CtrRelearn_TakePick(void);
++enum { CTR_GAMEBAG_LIST, CTR_GAMEBAG_MENU, CTR_GAMEBAG_BUSY };
++#define CTR_GAMEBAG_CANCEL 0xFE
++#define CTR_GAMEBAG_POCKET 0x80 /* | pocket */
++bool8 CtrGameBag_Get(u8 *location, u8 *pocket, u16 *cursor, u8 *phase, bool8 *ready, bool8 *canSwitch);
++void CtrGameBag_Send(u8 phase, u8 pick);
++u8 CtrGameBag_Menu(u8 *actions, u8 max);
++const u8 *CtrGameBag_ActionName(u8 action);
++enum { CTR_PMENU_LIST, CTR_PMENU_MENU, CTR_PMENU_BUSY };
++#define CTR_PMENU_CONFIRM 6 /* the list's picks past the party: CONFIRM, CANCEL */
++#define CTR_PMENU_CANCEL 7
++#define CTR_PMENU_MULTI 1     /* choosing several (a link battle, a minigame) */
++#define CTR_PMENU_SWITCHING 2 /* picking the place to swap with */
++#define CTR_PMENU_BATTLE 4
++bool8 CtrPartyMenu_Get(u8 *phase, bool8 *ready, u8 *cursor, u8 *flags, const u8 **prompt);
++void CtrPartyMenu_Send(u8 phase, u8 pick);
++u8 CtrPartyMenu_Actions(const u8 **names, u8 max);
++struct Pokemon;
++bool8 CtrSummary_Get(struct Pokemon **mon, u8 *page, u8 *index, u8 *count, bool8 *party,
++                     u8 *moveCursor, bool8 *swapping, bool8 *ready);
++/* Lists and menus the touch screen picks in (list_menu.c, menu.c). */
++enum { CTR_LIST_MOVE, CTR_LIST_CHOOSE, CTR_LIST_CANCEL };
++void CtrList_Send(u8 listTaskId, u8 act, u16 row);
++void CtrList_Drop(void);
++u16 CtrList_Row(u8 listTaskId);
++#define CTR_MENU_NONE (-100)
++#define CTR_MENU_CANCEL (-101)
++void CtrMenu_Send(s8 pick);
++void CtrMenu_Drop(void);
++s8 CtrMenu_Cursor(void);
++/* The shop's buy list, the TM Case and the Berry Pouch (3ds_frlg_itemlist.inc). */
++enum { CTR_ITEMLIST_SHOP, CTR_ITEMLIST_TMCASE, CTR_ITEMLIST_BERRIES };
++enum { CTR_ITEMLIST_LIST, CTR_ITEMLIST_MENU, CTR_ITEMLIST_BUSY };
++#define CTR_ITEMLIST_MAX 64
++#define CTR_ITEMLIST_MENU_MAX 4
++struct CtrItemList
++{
++    u8 kind, phase, listTask, count, menuCount;
++    bool8 ready, canClose;
++    u16 items[CTR_ITEMLIST_MAX];
++    const u8 *menu[CTR_ITEMLIST_MENU_MAX];
++};
++bool8 CtrShop_GetList(struct CtrItemList *list);
++bool8 CtrTmCase_GetList(struct CtrItemList *list);
++bool8 CtrBerryPouch_GetList(struct CtrItemList *list);
++void CtrMoveRelearner_OpenFromField(u8 slot);
++void CtrSuspend_Quit(void);
++bool8 CtrResume_Take(void);
++void CtrMainMenu_Resume(void);
++#endif
 +
 +#endif
 diff --git a/include/platform/dma.h b/include/platform/dma.h
@@ -419,6 +654,19 @@ index 0000000000000000000000000000000000000000..79a9c8769c26c9a9a07af94b871873b7
 +void DrawFrame(uint16_t *pixels);
 +#endif
 \ No newline at end of file
+diff --git a/sound/song_table.inc b/sound/song_table.inc
+index 000cc41b99f419fa043d3730d37b657ac6c48a57..6457d4b1a4bdf3147b32eea3863b1610e8766d47 100644
+--- a/sound/song_table.inc
++++ b/sound/song_table.inc
+@@ -346,6 +346,8 @@ gSongTable::
+ 	song mus_trainer_tower, 0, 0
+ 	song mus_slow_pallet, 0, 0
+ 	song mus_teachy_tv_menu, 0, 0
++	@ 3DS: songs from other games, for the jukebox (3ds_port/scripts/gen_extra_songs.py)
++	.include "sound/ext_song_table.inc"
+ 
+ dummy_song_header:
+ 	.byte 0, 0, 0, 0
 diff --git a/src/agb_flash.c b/src/agb_flash.c
 index 08aeed1638e214a3cad8b28d103964ab24342fba..5f5d9ad6b3c7a397bea879664c9dd292e8314aa9 100644
 --- a/src/agb_flash.c
@@ -645,6 +893,286 @@ index b4f710f36449c46946294d0df3d61d493d5c0d1f..8e6c8098652d565abe70d60e017ef330
  const u16 mxMaxTime[] =
  {
        10, 65469, TIMER_ENABLE | TIMER_INTR_ENABLE | TIMER_256CLK,
+diff --git a/src/battle_anim_effects_1.c b/src/battle_anim_effects_1.c
+index e70131f71467ae2e55af2bbe564f25e32f765b4b..52a68b7ec9a1670b8e0f0b9e3e1164f9c3773db7 100644
+--- a/src/battle_anim_effects_1.c
++++ b/src/battle_anim_effects_1.c
+@@ -2378,7 +2378,12 @@ static void AnimHyperBeamOrb(struct Sprite* sprite)
+     u16 speed;
+     u16 animNum = Random();
+ 
++    // BUG: the orb's anim table has 7 anims, so animNum 7 reads past its end
++#ifdef UBFIX
++    StartSpriteAnim(sprite, animNum % ARRAY_COUNT(sSolarBeamBigOrbAnimTable));
++#else
+     StartSpriteAnim(sprite, animNum % 8);
++#endif
+     sprite->x = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_X_2);
+     sprite->y = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_Y_PIC_OFFSET);
+     if (GetBattlerSide(gBattleAnimAttacker) != B_SIDE_PLAYER)
+diff --git a/src/battle_anim_mons.c b/src/battle_anim_mons.c
+index 87e71d0ad627009e68574cbe1a7ec5008dd6d098..f72d66b6f1c3fddffd08d50d6b7a9beaf07dab6c 100644
+--- a/src/battle_anim_mons.c
++++ b/src/battle_anim_mons.c
+@@ -1689,7 +1689,13 @@ void PrepareAffineAnimInTaskData(struct Task *task, u8 spriteId, const union Aff
+ 
+ bool8 RunAffineAnimFromTaskData(struct Task *task)
+ {
++#ifdef PORTABLE
++    // The GBA compiler padded each command to 8 bytes; a modern one packs
++    // them into 6, so step by elements, not by 8 bytes.
++    sAnimTaskAffineAnim = (union AffineAnimCmd *)LoadPointerFromVars(task->data[13], task->data[14]) + task->data[7];
++#else
+     sAnimTaskAffineAnim = LoadPointerFromVars(task->data[13], task->data[14]) + (task->data[7] << 3);
++#endif
+     switch (sAnimTaskAffineAnim->type)
+     {
+     default:
+diff --git a/src/battle_anim_normal.c b/src/battle_anim_normal.c
+index a76ad1fa242a529498d595d0fbc718c52802cd5b..7732e61215d4f5f76f7bbe39c0275e96ba3dc699 100644
+--- a/src/battle_anim_normal.c
++++ b/src/battle_anim_normal.c
+@@ -793,7 +793,7 @@ static void AnimShakeMonOrBattleTerrain(struct Sprite *sprite)
+         StoreSpriteCallbackInData6(sprite, (void *)&gSpriteCoordOffsetY);
+         break;
+     }
+-    sprite->data[4] = *(u16 *)(sprite->data[6] | (sprite->data[7] << 16));
++    sprite->data[4] = *(u16 *)((u16)sprite->data[6] | ((u32)(u16)sprite->data[7] << 16));
+     sprite->data[5] = gBattleAnimArgs[3];
+     var0 = sprite->data[5] - 2;
+     if (var0 < 2)
+@@ -816,13 +816,13 @@ static void AnimShakeMonOrBattleTerrain_Step(struct Sprite *sprite)
+         else
+         {
+             sprite->data[1] = sprite->data[2];
+-            *(u16 *)(sprite->data[6] | (sprite->data[7] << 16)) += sprite->data[0];
++            *(u16 *)((u16)sprite->data[6] | ((u32)(u16)sprite->data[7] << 16)) += sprite->data[0];
+             sprite->data[0] = -sprite->data[0];
+         }
+     }
+     else
+     {
+-        *(u16 *)(sprite->data[6] | (sprite->data[7] << 16)) = sprite->data[4];
++        *(u16 *)((u16)sprite->data[6] | ((u32)(u16)sprite->data[7] << 16)) = sprite->data[4];
+         var0 = sprite->data[5] - 2;
+         if (var0 < 2)
+             for (i = 0; i < gBattlersCount; ++i)
+diff --git a/src/battle_anim_poison.c b/src/battle_anim_poison.c
+index d22696a579092c081837b6f815a173d51ee6121f..55afd3c08e6d763d290e97111badc7c0ccaeb60c 100644
+--- a/src/battle_anim_poison.c
++++ b/src/battle_anim_poison.c
+@@ -58,6 +58,12 @@ static const union AnimCmd sAnim_SludgeBombHit[] =
+ static const union AnimCmd *const sAnims_PoisonProjectile[] =
+ {
+     sAnim_PoisonProjectile,
++#ifdef PORTABLE
++    // Sludge and Acid start anim 2 of this one-entry table. On the GBA that
++    // reads on into the next tables (in ROM order): the Sludge Bomb hit frame.
++    sAnim_AcidPoisonDroplet,
++    sAnim_SludgeBombHit,
++#endif
+ };
+ 
+ static const union AnimCmd *const sAnims_AcidPoisonDroplet[] =
+diff --git a/src/battle_anim_special.c b/src/battle_anim_special.c
+index 23eb9ebe4f7444c16764bbd11b0da088d41c596d..56ef48993c63bf90cfa79093647e6d5bc9dfe964 100644
+--- a/src/battle_anim_special.c
++++ b/src/battle_anim_special.c
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "battle.h"
+ #include "battle_anim.h"
+@@ -807,6 +810,55 @@ static void AnimTask_ThrowBallSpecial_ResetPlayerSprite(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The catch's show: a glowing trail behind the ball in flight, a flash of
++ * the ball on each shake and a burst of stars when it clicks shut, all in
++ * the ball's own particles; and the "Gotcha!" card on the top screen
++ * (CtrCatch_Caught, 3ds_frlg_card.inc).
++ */
++#define sCtrLife data[0]
++#define sCtrVx   data[1]
++#define sCtrVy   data[2]
++#define sCtrFx   data[3]
++#define sCtrFy   data[4]
++
++// Moves 1/16 px a unit a frame, slowing; blinks out over its last frames.
++static void SpriteCB_CtrSpark(struct Sprite *sprite)
++{
++    sprite->sCtrFx += sprite->sCtrVx;
++    sprite->sCtrFy += sprite->sCtrVy;
++    sprite->x2 = sprite->sCtrFx >> 4;
++    sprite->y2 = sprite->sCtrFy >> 4;
++    sprite->sCtrVx -= sprite->sCtrVx / 8;
++    sprite->sCtrVy -= sprite->sCtrVy / 8 - 1; // and a little fall
++    if (sprite->sCtrLife < 8)
++        sprite->invisible = sprite->sCtrLife & 1;
++    if (--sprite->sCtrLife <= 0)
++        DestroySprite(sprite);
++}
++
++static void CtrSpark(u8 ballId, s16 x, s16 y, s16 vx, s16 vy, s16 life, u8 subpriority)
++{
++    u8 spriteId = CreateSprite(&sBallParticlesSpriteTemplates[ballId], x, y, subpriority);
++
++    if (spriteId == MAX_SPRITES)
++        return;
++    gSprites[spriteId].sCtrLife = life;
++    gSprites[spriteId].sCtrVx = vx;
++    gSprites[spriteId].sCtrVy = vy;
++    gSprites[spriteId].oam.priority = 1;
++    gSprites[spriteId].callback = SpriteCB_CtrSpark;
++    StartSpriteAnim(&gSprites[spriteId], sBallParticleAnimNums[ballId]);
++}
++
++// Twelve ways round, 40/16 px a frame at the start.
++static const s8 sCtrBurst[12][2] = {
++    {40, 0}, {35, 20}, {20, 35}, {0, 40}, {-20, 35}, {-35, 20},
++    {-40, 0}, {-35, -20}, {-20, -35}, {0, -40}, {20, -35}, {35, -20},
++};
++#endif
++
+ static void SpriteCB_ThrowBall_Init(struct Sprite *sprite)
+ {
+     u16 destX = sprite->data[1];
+@@ -819,12 +871,24 @@ static void SpriteCB_ThrowBall_Init(struct Sprite *sprite)
+     sprite->sTransl_ArcAmpl = -40;
+     InitAnimArcTranslation(sprite);
+     sprite->callback = SpriteCB_ThrowBall_ArcFlight;
++#ifdef PLATFORM_3DS
++    if (ItemIdToBallId(gLastUsedItem) < POKEBALL_COUNT)
++        LoadBallParticleGfx(ItemIdToBallId(gLastUsedItem));
++#endif
+ }
+ 
+ static void SpriteCB_ThrowBall_ArcFlight(struct Sprite *sprite)
+ {
+     int i;
+     u8 ballId;
++#ifdef PLATFORM_3DS
++    // The trail: a spark left where the ball is every other frame.
++    static u8 sCtrTrail;
++
++    ballId = ItemIdToBallId(gLastUsedItem);
++    if ((++sCtrTrail & 1) && ballId < POKEBALL_COUNT)
++        CtrSpark(ballId, sprite->x + sprite->x2, sprite->y + sprite->y2, 0, -4, 14, sprite->subpriority + 1);
++#endif
+ 
+     if (TranslateAnimHorizontalArc(sprite))
+     {
+@@ -1002,6 +1066,15 @@ static void SpriteCB_ThrowBall_Bounce(struct Sprite *sprite)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// A shake's pulse: the ball flashes white and fades back.
++static void CtrShakePulse(struct Sprite *sprite)
++{
++    if (!gPaletteFade.active)
++        BeginNormalPaletteFade(0x10000 << sprite->oam.paletteNum, 0, 12, 0, RGB_WHITE);
++}
++#endif
++
+ static void SpriteCB_ThrowBall_InitShake(struct Sprite *sprite)
+ {
+     if (++sprite->data[3] == 31)
+@@ -1012,6 +1085,9 @@ static void SpriteCB_ThrowBall_InitShake(struct Sprite *sprite)
+         gBattleSpritesDataPtr->animationData->ballSubpx = 0;
+         sprite->callback = SpriteCB_ThrowBall_DoShake;
+         PlaySE(SE_BALL);
++#ifdef PLATFORM_3DS
++        CtrShakePulse(sprite);
++#endif
+     }
+ }
+ 
+@@ -1154,6 +1230,9 @@ static void SpriteCB_ThrowBall_DoShake(struct Sprite *sprite)
+                 StartSpriteAffineAnim(sprite, 1);
+ 
+             PlaySE(SE_BALL);
++#ifdef PLATFORM_3DS
++            CtrShakePulse(sprite);
++#endif
+         }
+         break;
+     }
+@@ -1187,6 +1266,16 @@ static void SpriteCB_ThrowBall_DoClick(struct Sprite *sprite)
+         PlaySE(SE_BALL_CLICK);
+         BlendPalettes(0x10000 << sprite->oam.paletteNum, 6, RGB_BLACK);
+         CreateStarsWhenBallClicks(sprite);
++#ifdef PLATFORM_3DS
++        {
++            // The burst: twelve stars out from the ball.
++            u32 i;
++
++            for (i = 0; i < ARRAY_COUNT(sCtrBurst); i++)
++                CtrSpark(BALL_MASTER, sprite->x, sprite->y - 4, sCtrBurst[i][0], sCtrBurst[i][1], 30 + (i & 3) * 3,
++                         sprite->subpriority ? sprite->subpriority - 1 : 0);
++        }
++#endif
+     }
+     else if (sprite->data[4] == 60)
+     {
+@@ -1198,6 +1287,15 @@ static void SpriteCB_ThrowBall_DoClick(struct Sprite *sprite)
+         UpdateOamPriorityInAllHealthboxes(1);
+         m4aMPlayAllStop();
+         PlaySE(MUS_CAUGHT_INTRO);
++#ifdef PLATFORM_3DS
++        {
++            struct Pokemon *mon = GetBattlerSide(*battler) == B_SIDE_OPPONENT
++                                ? &gEnemyParty[gBattlerPartyIndexes[*battler]]
++                                : &gPlayerParty[gBattlerPartyIndexes[*battler]];
++
++            CtrCatch_Caught(GetMonData(mon, MON_DATA_SPECIES), IsMonShiny(mon));
++        }
++#endif
+     }
+     else if (sprite->data[4] == 315)
+     {
+diff --git a/src/battle_anim_utility_funcs.c b/src/battle_anim_utility_funcs.c
+index 896c6411ac00b7c0cb8cd447813624b6ea70de00..eabb922a6a1632f1f57352303ebfeca9b4bde13d 100644
+--- a/src/battle_anim_utility_funcs.c
++++ b/src/battle_anim_utility_funcs.c
+@@ -86,6 +86,9 @@ void AnimTask_BlendBattleAnimPalExclude(u8 taskId)
+         selectedPalettes = 0;
+         // fall through
+     case ANIM_ATTACKER:
++#ifdef UBFIX
++    default:
++#endif
+         animBattlers[0] = gBattleAnimAttacker;
+         break;
+     case 3:
+diff --git a/src/battle_bg.c b/src/battle_bg.c
+index 3bcc500805622febd3892580da14f65ea2746a6f..2230a51c1f67104e5a409e398e0ba263ef30feee 100644
+--- a/src/battle_bg.c
++++ b/src/battle_bg.c
+@@ -641,6 +641,18 @@ static u8 GetBattleTerrainByMapScene(u8 mapBattleScene)
+     return BATTLE_TERRAIN_PLAIN;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The touch Pokédex's device shows a Pokémon over the terrain it is met on.
++void CtrBattleBg_Terrain(u8 terrain, const u32 **tiles, const u32 **tilemap, const u32 **palette)
++{
++    if (terrain > BATTLE_TERRAIN_BUILDING)
++        terrain = BATTLE_TERRAIN_GRASS;
++    *tiles = sBattleTerrainTable[terrain].tileset;
++    *tilemap = sBattleTerrainTable[terrain].tilemap;
++    *palette = sBattleTerrainTable[terrain].palette;
++}
++#endif
++
+ static void LoadBattleTerrainGfx(u16 terrain)
+ {
+     if (terrain >= NELEMS(sBattleTerrainTable))
 diff --git a/src/battle_controller_oak_old_man.c b/src/battle_controller_oak_old_man.c
 index 71926e57906f3fca9a034e9ce0d0714ecfb13062..796d76f81738853ea5e5960fcfe31cbdafedf74b 100644
 --- a/src/battle_controller_oak_old_man.c
@@ -684,10 +1212,10 @@ index 71926e57906f3fca9a034e9ce0d0714ecfb13062..796d76f81738853ea5e5960fcfe31cbd
          PlaySE(SE_SELECT);
  
 diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
-index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949d6ad291b 100644
+index d8e1fe71e4e06303476313c15ab371fee1f82139..275a6ead2acc91ddad180ab718f511b69e25ba13 100644
 --- a/src/battle_controller_player.c
 +++ b/src/battle_controller_player.c
-@@ -216,13 +216,88 @@ static void CompleteOnBattlerSpritePosX_0(void)
+@@ -216,13 +216,93 @@ static void CompleteOnBattlerSpritePosX_0(void)
          PlayerBufferExecCompleted();
  }
  
@@ -749,6 +1277,11 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949
 +}
 +
 +// The move menu's moves, its cursor and how many there are to choose from.
++u8 CtrBattle_ActionCursor(void)
++{
++    return gActionSelectionCursor[sCtrMenuBattler];
++}
++
 +const struct ChooseMoveStruct *CtrBattle_Moves(u8 *cursor, u8 *count)
 +{
 +    *cursor = gMoveSelectionCursor[sCtrMenuBattler];
@@ -777,7 +1310,19 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949
      {
          PlaySE(SE_SELECT);
  
-@@ -439,8 +514,34 @@ void HandleInputChooseMove(void)
+@@ -367,7 +447,11 @@ static void HandleInputChooseTarget(void)
+             do
+             {
+                 if (--i < 0)
++#ifdef UBFIX
++                    i = MAX_BATTLERS_COUNT - 1;
++#else
+                     i = MAX_BATTLERS_COUNT; // UB: array out of range
++#endif
+                 gMultiUsePlayerCursor = GetBattlerAtPosition(identities[i]);
+             }
+             while (gMultiUsePlayerCursor == gBattlersCount);
+@@ -439,8 +523,34 @@ void HandleInputChooseMove(void)
      bool32 canSelectTarget = FALSE;
      struct ChooseMoveStruct *moveInfo = (struct ChooseMoveStruct *)(&gBattleBufferA[gActiveBattler][4]);
  
@@ -813,7 +1358,7 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949
      {
          u8 moveTarget;
  
-@@ -500,7 +601,11 @@ void HandleInputChooseMove(void)
+@@ -500,7 +610,11 @@ void HandleInputChooseMove(void)
              gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]].callback = SpriteCB_ShowAsMoveTarget;
          }
      }
@@ -825,12 +1370,348 @@ index d8e1fe71e4e06303476313c15ab371fee1f82139..7d982ccffc007b7d4e8341c214d02949
      {
          PlaySE(SE_SELECT);
          BtlController_EmitTwoReturnValues(1, 10, 0xFFFF);
+@@ -2404,7 +2518,12 @@ static void HandleChooseActionAfterDma3(void)
+     if (!IsDma3ManagerBusyWithBgCopy())
+     {
+         gBattle_BG0_X = 0;
++#ifdef PLATFORM_3DS
++        // The menu is on the touch screen: the top keeps the text box.
++        gBattle_BG0_Y = 0;
++#else
+         gBattle_BG0_Y = 160;
++#endif
+         gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseAction;
+     }
+ }
+@@ -2421,6 +2540,13 @@ static void PlayerHandleChooseAction(void)
+     ActionSelectionCreateCursorAt(gActionSelectionCursor[gActiveBattler], 0);
+     BattleStringExpandPlaceholdersToDisplayedString(gText_WhatWillPkmnDo);
+     BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_ACTION_PROMPT);
++#ifdef PLATFORM_3DS
++    // The prompt in the top screen's text box, the menus being on the touch
++    // screen.
++    gCtrBattleInstantText = TRUE;
++    BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_MSG);
++    gCtrBattleInstantText = FALSE;
++#endif
+ }
+ 
+ static void PlayerHandleUnknownYesNoBox(void)
+@@ -2432,7 +2558,11 @@ static void HandleChooseMoveAfterDma3(void)
+     if (!IsDma3ManagerBusyWithBgCopy())
+     {
+         gBattle_BG0_X = 0;
++#ifdef PLATFORM_3DS
++        gBattle_BG0_Y = 0;
++#else
+         gBattle_BG0_Y = 320;
++#endif
+         gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseMove;
+     }
+ }
+diff --git a/src/battle_controllers.c b/src/battle_controllers.c
+index a2662c39a6f66adb48b38d7b5797f8be54a6cc6b..2ba8ec6dc6c4b161852191f5dd7287fb9faecb31 100644
+--- a/src/battle_controllers.c
++++ b/src/battle_controllers.c
+@@ -1020,6 +1020,10 @@ void BtlController_EmitChosenMonReturnValue(u8 bufferId, u8 partyId, u8 *battleP
+ 
+     sBattleBuffersTransferData[0] = CONTROLLER_CHOSENMONRETURNVALUE;
+     sBattleBuffersTransferData[1] = partyId;
++#ifdef UBFIX
++    // Leaving the party menu passes NULL: the GBA read its BIOS at 0.
++    if (battlePartyOrder != NULL)
++#endif
+     for (i = 0; i < (int)ARRAY_COUNT(gBattlePartyCurrentOrder); i++)
+         sBattleBuffersTransferData[2 + i] = battlePartyOrder[i];
+     PrepareBufferDataTransfer(bufferId, sBattleBuffersTransferData, 5);
+diff --git a/src/battle_interface.c b/src/battle_interface.c
+index 36fc9a58492d2fdc2e6e578ca460959a4838cdf3..22d2621bc4f0c8d9f55196cd9a1dffeb5f6c9b3c 100644
+--- a/src/battle_interface.c
++++ b/src/battle_interface.c
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "battle_anim.h"
+ #include "battle_interface.h"
+@@ -1769,11 +1772,22 @@ static void UpdateLeftNoOfBallsTextOnHealthbox(u8 healthboxSpriteId)
+     RemoveWindowOnHealthbox(windowId);
+ }
+ 
++#ifdef PLATFORM_3DS
++static s32 sCtrBar[MAX_BATTLERS_COUNT][2], sCtrBarMax[MAX_BATTLERS_COUNT][2];
++static u8 sCtrLevel[MAX_BATTLERS_COUNT];
++bool8 gCtrHideHealthboxes;
++#endif
++
+ void UpdateHealthboxAttribute(u8 healthboxSpriteId, struct Pokemon *mon, u8 elementId)
+ {
+     s32 maxHp, currHp;
+     u8 battlerId = gSprites[healthboxSpriteId].sBattlerId;
+ 
++#ifdef PLATFORM_3DS
++    if (battlerId < MAX_BATTLERS_COUNT && (elementId == HEALTHBOX_LEVEL || elementId == HEALTHBOX_ALL))
++        sCtrLevel[battlerId] = GetMonData(mon, MON_DATA_LEVEL);
++#endif
++
+     if (elementId == HEALTHBOX_ALL && !IsDoubleBattle())
+         GetBattlerSide(battlerId); // Pointless function call.
+ 
+@@ -1849,6 +1863,13 @@ void UpdateHealthboxAttribute(u8 healthboxSpriteId, struct Pokemon *mon, u8 elem
+ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
+ {
+     s32 currentBarValue;
++#ifdef PLATFORM_3DS
++    // FAST BATTLES (the touch OPTIONS page): the bars move three steps a
++    // frame rather than one, or eight at MAX.
++    u8 ctrSteps = CtrOption_FastBattles() == 2 ? 8 : CtrOption_FastBattles() ? 3 : 1;
++
++    do {
++#endif
+ 
+     if (whichBar == HEALTH_BAR)
+     {
+@@ -1877,6 +1898,9 @@ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
+                                           B_EXPBAR_NUM_TILES,
+                                           increment);
+     }
++#ifdef PLATFORM_3DS
++    } while (--ctrSteps != 0 && currentBarValue != -1);
++#endif
+ 
+     if (whichBar == EXP_BAR || (whichBar == HEALTH_BAR && !gBattleSpritesDataPtr->battlerData[battlerId].hpNumbersNoBars))
+         MoveBattleBarGraphically(battlerId, whichBar);
+@@ -1884,9 +1908,64 @@ s32 MoveBattleBar(u8 battlerId, u8 healthboxSpriteId, u8 whichBar, u8 unused)
+     if (currentBarValue == -1)
+         gBattleSpritesDataPtr->battleBars[battlerId].currValue = 0;
+ 
++#ifdef PLATFORM_3DS
++    if (battlerId < MAX_BATTLERS_COUNT)
++    {
++        // What the bar shows: the value on its way, or where it ended.
++        struct BattleBarInfo *bar = &gBattleSpritesDataPtr->battleBars[battlerId];
++        s32 end = bar->oldValue - bar->receivedValue;
++        u8 which = whichBar == HEALTH_BAR ? 0 : 1;
++
++        if (end < 0) end = 0;
++        if (end > bar->maxValue) end = bar->maxValue;
++        sCtrBar[battlerId][which] = currentBarValue == -1 ? end : currentBarValue;
++        sCtrBarMax[battlerId][which] = bar->maxValue;
++    }
++#endif
+     return currentBarValue;
+ }
+ 
++#ifdef PLATFORM_3DS
++bool8 CtrBattle_IsHealthboxSprite(const struct Sprite *sprite)
++{
++    u16 tag = sprite->template != NULL ? sprite->template->tileTag : 0;
++
++    return (tag >= TAG_HEALTHBOX_PLAYER1_TILE && tag <= TAG_HEALTHBOX_OPPONENT2_TILE)
++        || (tag >= TAG_HEALTHBAR_PLAYER1_TILE && tag <= TAG_HEALTHBAR_OPPONENT2_TILE);
++}
++
++// The battler's healthbox, as it would show: FALSE while it is hidden.
++bool8 CtrBattle_Info(u8 battler, struct CtrBattlerInfo *info)
++{
++    struct Pokemon *mon;
++    u8 box;
++
++    if (!gMain.inBattle || battler >= gBattlersCount || battler >= MAX_BATTLERS_COUNT || gBattleSpritesDataPtr == NULL)
++        return FALSE;
++    box = gHealthboxSpriteIds[battler];
++    if (box >= MAX_SPRITES || !gSprites[box].inUse || gSprites[box].invisible
++     || !CtrBattle_IsHealthboxSprite(&gSprites[box]) || gSprites[box].sBattlerId != battler)
++        return FALSE;
++    info->opponent = GetBattlerSide(battler) == B_SIDE_OPPONENT;
++    mon = info->opponent ? &gEnemyParty[gBattlerPartyIndexes[battler]] : &gPlayerParty[gBattlerPartyIndexes[battler]];
++    info->species = GetMonData(mon, MON_DATA_SPECIES);
++    GetMonData(mon, MON_DATA_NICKNAME, info->name);
++    StringGet_Nickname(info->name);
++    info->gender = GetMonGender(mon);
++    info->level = sCtrLevel[battler];
++    info->hp = sCtrBar[battler][0];
++    info->maxHP = sCtrBarMax[battler][0];
++    info->exp = !info->opponent && !IsDoubleBattle() ? sCtrBar[battler][1] : -1;
++    info->expMax = sCtrBarMax[battler][1];
++    info->status = gBattleMons[battler].status1;
++    info->type1 = gBattleMons[battler].type1;
++    info->type2 = gBattleMons[battler].type2;
++    info->caught = info->opponent && !(gBattleTypeFlags & BATTLE_TYPE_TRAINER)
++                && GetSetPokedexFlag(SpeciesToNationalPokedexNum(info->species), FLAG_GET_CAUGHT);
++    return TRUE;
++}
++#endif
++
+ static void MoveBattleBarGraphically(u8 battlerId, u8 whichBar)
+ {
+     u8 filledPixels[B_HEALTHBAR_NUM_TILES > B_EXPBAR_NUM_TILES ? B_HEALTHBAR_NUM_TILES : B_EXPBAR_NUM_TILES];
+diff --git a/src/battle_message.c b/src/battle_message.c
+index a6392be9a91cd8171d920ff45c684b627b0c98b1..76c366ba0835fadbac9135a35d8535060cbb9e99 100644
+--- a/src/battle_message.c
++++ b/src/battle_message.c
+@@ -2712,6 +2712,11 @@ static const u8 sNpcTextColorToFont[] =
+ // windowId: Upper 2 bits are text flags
+ //   x40: Use NPC context-defined font
+ //   x80: Inhibit window clear
++#ifdef PLATFORM_3DS
++// The next text goes on its window at once (the battle menu's prompt).
++bool8 gCtrBattleInstantText;
++#endif
++
+ void BattlePutTextOnWindow(const u8 *text, u8 windowId) {
+     bool32 copyToVram;
+     struct TextPrinterTemplate printerTemplate;
+@@ -2789,6 +2794,10 @@ void BattlePutTextOnWindow(const u8 *text, u8 windowId) {
+         gTextFlags.canABSpeedUpPrint = FALSE;
+     }
+ 
++#ifdef PLATFORM_3DS
++    if (gCtrBattleInstantText)
++        speed = 0;
++#endif
+     AddTextPrinter(&printerTemplate, speed, NULL);
+     if (!(textFlags & 0x80))
+     {
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+index 67f90a37044db87091b2174f78fe1e31ad2ef10d..e73593a78c7449381070973a57314ede5187b9d7 100644
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "item.h"
+ #include "util.h"
+@@ -3165,6 +3168,17 @@ static void Cmd_getexp(void)
+ 
+             calculatedExp = gSpeciesInfo[gBattleMons[gBattlerFainted].species].expYield * gBattleMons[gBattlerFainted].level / 7;
+ 
++#ifdef PLATFORM_3DS
++            // EXP SHARE (the touch OPTIONS page), as the later games have it:
++            // every Pokémon that fought gets the whole of it, the rest of
++            // the party half. A held Exp. Share then adds nothing more.
++            if (CtrOption_ExpShare())
++            {
++                *exp = calculatedExp != 0 ? calculatedExp : 1;
++                gExpShareExp = calculatedExp / 2 != 0 ? calculatedExp / 2 : 1;
++            }
++            else
++#endif
+             if (viaExpShare) // at least one mon is getting exp via exp share
+             {
+                 *exp = SAFE_DIV(calculatedExp / 2, viaSentIn);
+@@ -3198,7 +3212,12 @@ static void Cmd_getexp(void)
+             else
+                 holdEffect = ItemId_GetHoldEffect(item);
+ 
+-            if (holdEffect != HOLD_EFFECT_EXP_SHARE && !(gBattleStruct->sentInPokes & 1))
++            if (holdEffect != HOLD_EFFECT_EXP_SHARE && !(gBattleStruct->sentInPokes & 1)
++#ifdef PLATFORM_3DS
++             // EXP SHARE: the whole party shares, an Egg excepted.
++             && (!CtrOption_ExpShare() || GetMonData(&gPlayerParty[gBattleStruct->expGetterMonId], MON_DATA_IS_EGG))
++#endif
++            )
+             {
+                 *(&gBattleStruct->sentInPokes) >>= 1;
+                 gBattleScripting.getexpState = 5;
+@@ -3227,6 +3246,14 @@ static void Cmd_getexp(void)
+                     else
+                         gBattleMoveDamage = 0;
+ 
++#ifdef PLATFORM_3DS
++                    if (CtrOption_ExpShare())
++                    {
++                        if (!(gBattleStruct->sentInPokes & 1))
++                            gBattleMoveDamage = gExpShareExp;
++                    }
++                    else
++#endif
+                     if (holdEffect == HOLD_EFFECT_EXP_SHARE)
+                         gBattleMoveDamage += gExpShareExp;
+                     if (holdEffect == HOLD_EFFECT_LUCKY_EGG)
+@@ -3764,6 +3791,11 @@ static void Cmd_pause(void)
+     if (gBattleControllerExecFlags == 0)
+     {
+         u16 value = T2_READ_16(gBattlescriptCurrInstr + 1);
++#ifdef PLATFORM_3DS
++        // FAST BATTLES: the script's pauses at half length, a quarter at MAX.
++        if (CtrOption_FastBattles())
++            value = (value + 1) / (CtrOption_FastBattles() == 2 ? 4 : 2);
++#endif
+         if (++gPauseCounterBattle >= value)
+         {
+             gPauseCounterBattle = 0;
+@@ -3846,12 +3878,22 @@ static void Cmd_endselectionscript(void)
+     *(gBattlerAttacker + gBattleStruct->selectionScriptFinished) = TRUE;
+ }
+ 
++#ifdef PORTABLE
++static const u16 sAnimArgumentNone = 0;
++#endif
++
+ static void Cmd_playanimation(void)
+ {
+     const u16 *argumentPtr;
+ 
+     gActiveBattler = GetBattlerForBattleScript(gBattlescriptCurrInstr[1]);
+     argumentPtr = T2_READ_PTR(gBattlescriptCurrInstr + 3);
++#ifdef PORTABLE
++    // Scripts leave the argument out as NULL; a GBA reads 0 from the BIOS
++    // there, other systems fault.
++    if (argumentPtr == NULL)
++        argumentPtr = &sAnimArgumentNone;
++#endif
+ 
+     if (gBattlescriptCurrInstr[2] == B_ANIM_STATS_CHANGE
+      || gBattlescriptCurrInstr[2] == B_ANIM_SNATCH_MOVE
+@@ -3897,6 +3939,12 @@ static void Cmd_playanimation_var(void)
+     gActiveBattler = GetBattlerForBattleScript(gBattlescriptCurrInstr[1]);
+     animationIdPtr = T2_READ_PTR(gBattlescriptCurrInstr + 2);
+     argumentPtr = T2_READ_PTR(gBattlescriptCurrInstr + 6);
++#ifdef PORTABLE
++    // Scripts leave the argument out as NULL; a GBA reads 0 from the BIOS
++    // there, other systems fault.
++    if (argumentPtr == NULL)
++        argumentPtr = &sAnimArgumentNone;
++#endif
+ 
+     if (*animationIdPtr == B_ANIM_STATS_CHANGE
+      || *animationIdPtr == B_ANIM_SNATCH_MOVE
 diff --git a/src/battle_transition.c b/src/battle_transition.c
-index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295285264fe 100644
+index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..0de847ee82225d09be9baad79ed065e968d52dc2 100644
 --- a/src/battle_transition.c
 +++ b/src/battle_transition.c
-@@ -631,6 +631,12 @@ bool8 IsBattleTransitionDone(void)
+@@ -1,4 +1,5 @@
+ #include "global.h"
++#include "platform.h"
+ #include "sprite.h"
+ #include "task.h"
+ #include "overworld.h"
+@@ -614,6 +615,9 @@ void BattleTransition_StartOnField(u8 transitionId)
+     sTransitionData = AllocZeroed(sizeof(*sTransitionData));
+     gMain.callback2 = CB2_OverworldBasic;
+     LaunchBattleTransitionTask(transitionId);
++#ifdef PLATFORM_3DS
++    CtrEntrance_Begin(transitionId);
++#endif
+ }
+ 
+ // Unused
+@@ -628,9 +632,20 @@ static void BattleTransition_Start(u8 transitionId)
+ bool8 IsBattleTransitionDone(void)
+ {
+     u8 taskId = FindTaskIdByFunc(Task_BattleTransition);
++#ifdef PLATFORM_3DS
++    // The top screen's entrance (VS screen) plays to its end first.
++    if (gTasks[taskId].tTransitionDone && !CtrEntrance_Holding())
++#else
      if (gTasks[taskId].tTransitionDone)
++#endif
      {
          InitTransitionData();
 +#ifdef PORTABLE
@@ -842,8 +1723,55 @@ index 8a23dfe5d1f1f2c7b7e4a57b7a9816de472df54e..c6e04670d73d9f99575deffe591b7295
          FREE_AND_SET_NULL(sTransitionData);
          DestroyTask(taskId);
          return TRUE;
+diff --git a/src/berry_pouch.c b/src/berry_pouch.c
+index 545d1450cde43135f0caba9b55b95e9a6fe6c468..fcc67abec6ece6eedb10f79aca1b40221b8536d3 100644
+--- a/src/berry_pouch.c
++++ b/src/berry_pouch.c
+@@ -1527,3 +1527,42 @@ static void SpriteCB_BerryPouchWaitWobbleAnim(struct Sprite *sprite)
+         sprite->callback = SpriteCallbackDummy;
+     }
+ }
++
++#ifdef PLATFORM_3DS
++#include "platform.h"
++// The touch Berry Pouch (3ds_frlg_itemlist.inc): the berries, and whether
++// the list or a berry's menu waits, or the game asks something else.
++bool8 CtrBerryPouch_GetList(struct CtrItemList *l)
++{
++    u8 taskId;
++    u16 i;
++
++    if (gMain.callback2 != CB2_BerryPouchIdle || sResources == NULL)
++        return FALSE;
++    l->kind = CTR_ITEMLIST_BERRIES;
++    l->canClose = sStaticCnt.type != BERRYPOUCH_FROMBERRYCRUSH;
++    l->menuCount = 0;
++    l->listTask = 0xFF;
++    l->ready = FALSE;
++    l->count = sResources->listMenuNumItems < CTR_ITEMLIST_MAX ? sResources->listMenuNumItems : CTR_ITEMLIST_MAX;
++    for (i = 0; i < l->count; i++)
++        l->items[i] = gBagPockets[POCKET_BERRY_POUCH - 1].itemSlots[i].itemId;
++    if ((taskId = FindTaskIdByFunc(Task_BerryPouchMain)) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_LIST;
++        l->listTask = gTasks[taskId].data[0];
++        l->ready = !gPaletteFade.active && IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else if (FindTaskIdByFunc(Task_NormalContextMenu_HandleInput) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_MENU;
++        for (i = 0; i < sContextMenuNumOptions && i < CTR_ITEMLIST_MENU_MAX; i++)
++            l->menu[i] = sContextMenuActions[sContextMenuOptions[i]].text;
++        l->menuCount = i;
++        l->ready = IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else
++        l->phase = CTR_ITEMLIST_BUSY;
++    return TRUE;
++}
++#endif
 diff --git a/src/bg.c b/src/bg.c
-index aa11ae01f87242edecc5656bb6649b04e319357a..d14674db8370b5f275c92a387e7ae68c05bc00ba 100644
+index aa11ae01f87242edecc5656bb6649b04e319357a..c709f1cd7bbdd83fac12dcfabbacfcb9f0d50e7c 100644
 --- a/src/bg.c
 +++ b/src/bg.c
 @@ -494,6 +494,11 @@ bool8 IsDma3ManagerBusyWithBgCopy(void)
@@ -858,7 +1786,39 @@ index aa11ae01f87242edecc5656bb6649b04e319357a..d14674db8370b5f275c92a387e7ae68c
      for (i = 0; i < 0x80; i++)
      {
          u8 div = i / 0x20;
-@@ -1207,8 +1212,10 @@ bool32 IsInvalidBg32(u8 bg)
+@@ -844,6 +849,12 @@ void CopyToBgTilemapBuffer(u8 bg, const void *src, u16 mode, u16 destOffset)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++bool8 CtrMessage_OnlyOnBottom(void);
++void CtrMessage_MaskTilemap(u16 *tilemap);
++static u16 sCtrMaskedTilemap[32 * 32 * 4];
++#endif
++
+ void CopyBgTilemapBufferToVram(u8 bg)
+ {
+     u16 sizeToLoad;
+@@ -862,6 +873,18 @@ void CopyBgTilemapBufferToVram(u8 bg)
+                 sizeToLoad = 0;
+                 break;
+         }
++#ifdef PLATFORM_3DS
++        /* The field's message box is shown on the touch screen instead: the
++         * top screen gets the tilemap without it (the game's own copy keeps
++         * it). The copy is queued, so it lives on. */
++        if (bg == 0 && sizeToLoad <= sizeof(sCtrMaskedTilemap) && CtrMessage_OnlyOnBottom())
++        {
++            memcpy(sCtrMaskedTilemap, sGpuBgConfigs2[bg].tilemap, sizeToLoad);
++            CtrMessage_MaskTilemap(sCtrMaskedTilemap);
++            LoadBgVram(bg, sCtrMaskedTilemap, sizeToLoad, 0, 2);
++            return;
++        }
++#endif
+         LoadBgVram(bg, sGpuBgConfigs2[bg].tilemap, sizeToLoad, 0, 2);
+     }
+ }
+@@ -1207,8 +1230,10 @@ bool32 IsInvalidBg32(u8 bg)
  
  bool32 IsTileMapOutsideWram(u8 bg)
  {
@@ -869,6 +1829,23 @@ index aa11ae01f87242edecc5656bb6649b04e319357a..d14674db8370b5f275c92a387e7ae68c
      if (sGpuBgConfigs2[bg].tilemap == 0x0)
          return TRUE;
      return FALSE;
+diff --git a/src/bike.c b/src/bike.c
+index be9cd8e50e69ab5896cb8f387fc89889facb78c8..7c1d5ea1078461041909e00d3ef852e9aa71666e 100644
+--- a/src/bike.c
++++ b/src/bike.c
+@@ -252,8 +252,12 @@ bool8 RS_IsRunningDisallowed(u8 r0)
+ 
+ bool32 IsRunningDisallowed(u8 metatileBehavior)
+ {
++#ifndef PLATFORM_3DS
++    // 3DS: running indoors, in every house and Pokemon Center; the tiles
++    // that forbid it (MetatileBehaviorForbidsBiking) still do.
+     if (!gMapHeader.allowRunning)
+         return TRUE;
++#endif
+     if (MetatileBehaviorForbidsBiking(metatileBehavior) != TRUE)
+         return FALSE;
+     else
 diff --git a/src/dma3_manager.c b/src/dma3_manager.c
 index a3a2374beafc956f2e75203d1d84ce56f52a80a1..f336066c7bf24f84f7ac7825e32acf4618ae7c4a 100644
 --- a/src/dma3_manager.c
@@ -886,6 +1863,393 @@ index a3a2374beafc956f2e75203d1d84ce56f52a80a1..f336066c7bf24f84f7ac7825e32acf46
  
          switch (gDma3Requests[gDma3RequestCursor].mode)
          {
+diff --git a/src/event_object_movement.c b/src/event_object_movement.c
+index 8e82824d376d566dbff5ac863f1013d10ad5ec8b..4319d3ecd18a77868ecad5eab626b2cfbe693c84 100644
+--- a/src/event_object_movement.c
++++ b/src/event_object_movement.c
+@@ -1789,11 +1789,105 @@ u8 CreateFameCheckerObject(u8 graphicsId, u8 localId, s16 x, s16 y)
+     return spriteId;
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The 3DS field (field_camera.c) shows 80 pixels more of the map either side
++ * than the GBA's and 40 more above and below: 5 metatiles across, 2.5 up and
++ * down. People are spawned and kept within that view, with the GBA's margin
++ * round it. There is room for OBJECT_EVENTS_COUNT of them, which the wider
++ * view can outnumber: the people within the GBA's own window come first,
++ * and when one of them finds no room, someone out beyond it gives up theirs.
++ */
++#define WIDE_VIEW_X 5
++#define WIDE_VIEW_TOP 2
++
++static bool8 InGbaObjectWindow(s16 x, s16 y)
++{
++    return x >= gSaveBlock1Ptr->pos.x - 2 && x <= gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2
++        && y >= gSaveBlock1Ptr->pos.y && y <= gSaveBlock1Ptr->pos.y + MAP_OFFSET_H + 2;
++}
++
++static bool8 IsLinkPlayerObject(u8 objectEventId)
++{
++    u8 j;
++
++    for (j = 0; j < NELEMS(gLinkPlayerObjectEvents); j++)
++        if (gLinkPlayerObjectEvents[j].active && objectEventId == gLinkPlayerObjectEvents[j].objEventId)
++            return TRUE;
++    return FALSE;
++}
++
++// Makes room: the person furthest from the player of those out beyond the
++// GBA's window that nothing is moving or holding.
++static bool8 EvictWideViewObject(void)
++{
++    s16 px = gSaveBlock1Ptr->pos.x + MAP_OFFSET, py = gSaveBlock1Ptr->pos.y + MAP_OFFSET;
++    int best = -1, bestDistance = -1;
++    u8 i;
++
++    for (i = 0; i < OBJECT_EVENTS_COUNT; i++)
++    {
++        struct ObjectEvent *objectEvent = &gObjectEvents[i];
++        int dx, dy, distance;
++
++        if (!objectEvent->active || objectEvent->isPlayer || objectEvent->frozen || objectEvent->heldMovementActive
++         || IsLinkPlayerObject(i))
++            continue;
++        if (InGbaObjectWindow(objectEvent->currentCoords.x, objectEvent->currentCoords.y)
++         || InGbaObjectWindow(objectEvent->initialCoords.x, objectEvent->initialCoords.y))
++            continue;
++        dx = objectEvent->currentCoords.x - px;
++        dy = objectEvent->currentCoords.y - py;
++        distance = dx * dx + dy * dy;
++        if (distance > bestDistance)
++            best = i, bestDistance = distance;
++    }
++    if (best < 0)
++        return FALSE;
++    RemoveObjectEvent(&gObjectEvents[best]);
++    return TRUE;
++}
++#endif
++
+ void TrySpawnObjectEvents(s16 cameraX, s16 cameraY)
+ {
+     u8 i;
+     u8 objectCount;
+ 
++#ifdef PLATFORM_3DS
++    if (gMapHeader.events != NULL)
++    {
++        s16 left = gSaveBlock1Ptr->pos.x - 2 - WIDE_VIEW_X;
++        s16 right = gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2 + WIDE_VIEW_X;
++        s16 top = gSaveBlock1Ptr->pos.y - WIDE_VIEW_TOP;
++        s16 bottom = gSaveBlock1Ptr->pos.y + MAP_OFFSET_H + 2;
++        u8 pass;
++
++        objectCount = gMapHeader.events->objectEventCount;
++        // The GBA's window first, then the rest of the wide view.
++        for (pass = 0; pass < 2; pass++)
++        {
++            for (i = 0; i < objectCount; i++)
++            {
++                struct ObjectEventTemplate *template = &gSaveBlock1Ptr->objectEventTemplates[i];
++                s16 npcX = template->x + MAP_OFFSET;
++                s16 npcY = template->y + MAP_OFFSET;
++
++                if (!(top <= npcY && bottom >= npcY && left <= npcX && right >= npcX) || FlagGet(template->flagId))
++                    continue;
++                if (InGbaObjectWindow(npcX, npcY) != (pass == 0))
++                    continue;
++                if (pass == 0 && GetFirstInactiveObjectEventId() >= OBJECT_EVENTS_COUNT
++                 && GetObjectEventIdByLocalIdAndMap(template->localId, gSaveBlock1Ptr->location.mapNum,
++                                                    gSaveBlock1Ptr->location.mapGroup) >= OBJECT_EVENTS_COUNT
++                 && !EvictWideViewObject())
++                    continue;
++                TrySpawnObjectEventTemplate(template, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup, cameraX, cameraY);
++            }
++        }
++    }
++    return;
++#endif
+     if (gMapHeader.events != NULL)
+     {
+         s16 left = gSaveBlock1Ptr->pos.x - 2;
+@@ -1840,9 +1934,15 @@ void RemoveObjectEventsOutsideView(void)
+ 
+ static void RemoveObjectEventIfOutsideView(struct ObjectEvent *objectEvent)
+ {
++#ifdef PLATFORM_3DS
++    s16 left =   gSaveBlock1Ptr->pos.x - 2 - WIDE_VIEW_X;
++    s16 right =  gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2 + WIDE_VIEW_X;
++    s16 top =    gSaveBlock1Ptr->pos.y - WIDE_VIEW_TOP;
++#else
+     s16 left =   gSaveBlock1Ptr->pos.x - 2;
+     s16 right =  gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2;
+     s16 top =    gSaveBlock1Ptr->pos.y;
++#endif
+     s16 bottom = gSaveBlock1Ptr->pos.y + MAP_OFFSET_H + 2;
+ 
+     if (objectEvent->currentCoords.x >= left && objectEvent->currentCoords.x <= right
+@@ -8001,11 +8101,20 @@ static void CalcWhetherObjectIsOffscreen(struct ObjectEvent *objectEvent, struct
+     {
+         minX = -16;
+     }
++#ifdef PLATFORM_3DS
++    // The wide field: 80 pixels more each side, 40 above and below.
++    if ((s16)x >= (DISPLAY_WIDTH + 80 + 16) || (s16)x2 < minX - 80)
++    {
++        objectEvent->offScreen = TRUE;
++    }
++    if ((s16)y >= (DISPLAY_HEIGHT + 40 + 16) || (s16)y2 < -16 - 40)
++#else
+     if ((s16)x >= (DISPLAY_WIDTH + 16) || (s16)x2 < minX)
+     {
+         objectEvent->offScreen = TRUE;
+     }
+     if ((s16)y >= (DISPLAY_HEIGHT + 16) || (s16)y2 < -16)
++#endif
+     {
+         objectEvent->offScreen = TRUE;
+     }
+@@ -9204,10 +9313,17 @@ void UpdateObjectEventSpriteInvisibility(struct Sprite *sprite, bool8 invisible)
+     x2 = x - (sprite->centerToCornerVecX >> 1);
+     y2 = y - (sprite->centerToCornerVecY >> 1);
+ 
++#ifdef PLATFORM_3DS
++    if ((s16)x >= DISPLAY_WIDTH + 80 + 16 || x2 < -16 - 80)
++        sprite->invisible = TRUE;
++    if ((s16)y >= DISPLAY_HEIGHT + 40 + 16 || y2 < -16 - 40)
++        sprite->invisible = TRUE;
++#else
+     if ((s16)x >= DISPLAY_WIDTH + 16 || x2 < -16)
+         sprite->invisible = TRUE;
+     if ((s16)y >= DISPLAY_HEIGHT + 16 || y2 < -16)
+         sprite->invisible = TRUE;
++#endif
+ }
+ 
+ #define sInvisible     data[2]
+diff --git a/src/evolution_scene.c b/src/evolution_scene.c
+index 442aa15ff743d34ab2be2f644c6edc73a7199137..b538cb28fd31d0224b644532fcdac3cab689b55b 100644
+--- a/src/evolution_scene.c
++++ b/src/evolution_scene.c
+@@ -776,6 +776,25 @@ static void Task_EvolutionScene(u8 taskId)
+             BattlePutTextOnWindow(gStringVar4, B_WIN_MSG);
+             PlayBGM(MUS_EVOLVED);
+             gTasks[taskId].tState++;
++#ifdef PLATFORM_3DS
++            // A trade-item evolution reached by level (pokemon.c): the item is
++            // used up, as a trade does.
++            {
++                u16 pre = gTasks[taskId].tPreEvoSpecies, post = gTasks[taskId].tPostEvoSpecies;
++                u16 held = GetMonData(mon, MON_DATA_HELD_ITEM, NULL);
++                int e;
++
++                for (e = 0; e < EVOS_PER_MON; e++)
++                    if (gEvolutionTable[pre][e].method == EVO_TRADE_ITEM
++                     && gEvolutionTable[pre][e].targetSpecies == post
++                     && held != ITEM_NONE && gEvolutionTable[pre][e].param == held)
++                    {
++                        held = ITEM_NONE;
++                        SetMonData(mon, MON_DATA_HELD_ITEM, &held);
++                        break;
++                    }
++            }
++#endif
+             SetMonData(mon, MON_DATA_SPECIES, (void *)(&gTasks[taskId].tPostEvoSpecies));
+             CalculateMonStats(mon);
+             EvolutionRenameMon(mon, gTasks[taskId].tPreEvoSpecies, gTasks[taskId].tPostEvoSpecies);
+diff --git a/src/field_camera.c b/src/field_camera.c
+index 88f94bff08ef951523facf2b579fbc3d4d8455b2..fce5e5bef2bc3899ea13d809eab28b9a6fb9eb7e 100644
+--- a/src/field_camera.c
++++ b/src/field_camera.c
+@@ -12,7 +12,11 @@ EWRAM_DATA bool8 gBikeCameraAheadPanback = FALSE;
+ // Static type declarations
+ struct FieldCameraOffset
+ {
++#ifdef PLATFORM_3DS
++    u16 xPixelOffset; // 0-511: the 64-column ring's width
++#else
+     u8 xPixelOffset;
++#endif
+     u8 yPixelOffset;
+     u8 xTileOffset;
+     u8 yTileOffset;
+@@ -20,16 +24,43 @@ struct FieldCameraOffset
+ };
+ 
+ // static functions
++#ifndef PLATFORM_3DS
+ static void RedrawMapSliceNorth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
+ static void RedrawMapSliceSouth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
+ static void RedrawMapSliceEast(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
+ static void RedrawMapSliceWest(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout);
++#endif
+ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *a, s32 x, s32 y);
+ static void DrawWholeMapViewInternal(int x, int y, const struct MapLayout *mapLayout);
+ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16, int, int);
+ static void DrawMetatile(s32 a, const u16 *b, u16 c);
+ static void CameraPanningCB_PanAhead(void);
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The 3DS field is 400x240: the GBA's 240x160 picture in the middle and 80
++ * pixels of map either side, 40 above and below (3ds_frlg_game.c). The BG
++ * tilemaps are 64 columns wide (overworld.c) and hold a ring of 28 metatile
++ * columns, from 6 west of the camera's (pos.x) to 21 east of it: the picture
++ * reaches 5 west and 19 east at rest and one more while a step scrolls it.
++ * The 16 rows are the GBA's own (pos.y to pos.y + 15), which already reach
++ * 40 pixels above and below its picture.
++ */
++#define RING_W 64
++#define RING_WEST 6
++#define RING_EAST 21
++u32 CtrFieldmap_DrawnMetatileAt(s32 x, s32 y);
++u8 CtrFieldmap_LayerTypeOf(u32 metatileId);
++
++// A tile of the ring, as a 64x32 map lays them out: two 32x32 blocks.
++static u32 RingOffset(int tx, int ty)
++{
++    tx &= RING_W - 1;
++    ty &= 31;
++    return (tx >> 5) * 0x400 + ty * 32 + (tx & 31);
++}
++#endif
++
+ // IWRAM bss vars
+ static struct FieldCameraOffset sFieldCameraOffset;
+ static s16 sHorizontalCameraPan;
+@@ -54,14 +85,22 @@ static void move_tilemap_camera_to_upper_left_corner_(struct FieldCameraOffset *
+ static void tilemap_move_something(struct FieldCameraOffset *cameraOffset, u32 b, u32 c)
+ {
+     cameraOffset->xTileOffset += b;
++#ifdef PLATFORM_3DS
++    cameraOffset->xTileOffset %= RING_W;
++#else
+     cameraOffset->xTileOffset %= 32;
++#endif
+     cameraOffset->yTileOffset += c;
+     cameraOffset->yTileOffset %= 32;
+ }
+ 
+ static void coords8_add(struct FieldCameraOffset *cameraOffset, u32 b, u32 c)
+ {
++#ifdef PLATFORM_3DS
++    cameraOffset->xPixelOffset = (cameraOffset->xPixelOffset + b) & 0x1FF;
++#else
+     cameraOffset->xPixelOffset += b;
++#endif
+     cameraOffset->yPixelOffset += c;
+ }
+ 
+@@ -96,6 +135,51 @@ void DrawWholeMapView(void)
+    // sFieldCameraOffset.copyBGToVRAM = TRUE;
+ }
+ 
++#ifdef PLATFORM_3DS
++static void DrawWholeMapViewInternal(int x, int y, const struct MapLayout *mapLayout)
++{
++    int i, j;
++
++    for (i = 0; i < 32; i += 2)
++        for (j = -2 * RING_WEST; j <= 2 * RING_EAST; j += 2)
++            DrawMetatileAt(mapLayout, RingOffset(sFieldCameraOffset.xTileOffset + j, sFieldCameraOffset.yTileOffset + i),
++                           x + j / 2, y + i / 2);
++}
++
++// The column x or the row y of the map, into its place in the ring.
++static void RedrawRingColumn(int x)
++{
++    int i, j = (x - gSaveBlock1Ptr->pos.x) * 2;
++
++    for (i = 0; i < 32; i += 2)
++        DrawMetatileAt(gMapHeader.mapLayout, RingOffset(sFieldCameraOffset.xTileOffset + j, sFieldCameraOffset.yTileOffset + i),
++                       x, gSaveBlock1Ptr->pos.y + i / 2);
++}
++
++static void RedrawRingRow(int y)
++{
++    int j, i = (y - gSaveBlock1Ptr->pos.y) * 2;
++
++    for (j = -2 * RING_WEST; j <= 2 * RING_EAST; j += 2)
++        DrawMetatileAt(gMapHeader.mapLayout, RingOffset(sFieldCameraOffset.xTileOffset + j, sFieldCameraOffset.yTileOffset + i),
++                       gSaveBlock1Ptr->pos.x + j / 2, y);
++}
++
++static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffset, int x, int y)
++{
++    // The camera has moved a metatile: the column or row coming into the
++    // ring takes the slot of the one going out.
++    if (x > 0)
++        RedrawRingColumn(gSaveBlock1Ptr->pos.x + RING_EAST);
++    if (x < 0)
++        RedrawRingColumn(gSaveBlock1Ptr->pos.x - RING_WEST);
++    if (y > 0)
++        RedrawRingRow(gSaveBlock1Ptr->pos.y + 14);
++    if (y < 0)
++        RedrawRingRow(gSaveBlock1Ptr->pos.y);
++    cameraOffset->copyBGToVRAM = TRUE;
++}
++#else
+ static void DrawWholeMapViewInternal(int x, int y, const struct MapLayout *mapLayout)
+ {
+     u8 i;
+@@ -133,7 +217,9 @@ static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffse
+         RedrawMapSliceSouth(cameraOffset, mapLayout);
+     cameraOffset->copyBGToVRAM = TRUE;
+ }
++#endif
+ 
++#ifndef PLATFORM_3DS
+ static void RedrawMapSliceNorth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout)
+ {
+     u8 i;
+@@ -199,6 +285,7 @@ static void RedrawMapSliceWest(struct FieldCameraOffset *cameraOffset, const str
+         DrawMetatileAt(mapLayout, temp * 32 + r5, gSaveBlock1Ptr->pos.x + 14, gSaveBlock1Ptr->pos.y + i / 2);
+     }
+ }
++#endif
+ 
+ void CurrentMapDrawMetatileAt(int x, int y)
+ {
+@@ -224,7 +311,11 @@ void DrawDoorMetatileAt(int x, int y, const u16 *tiles)
+ 
+ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x, int y)
+ {
++#ifdef PLATFORM_3DS
++    u16 metatileId = CtrFieldmap_DrawnMetatileAt(x, y);
++#else
+     u16 metatileId = MapGridGetMetatileIdAt(x, y);
++#endif
+     const u16 *metatiles;
+ 
+     if (metatileId > NUM_METATILES_TOTAL)
+@@ -236,7 +327,12 @@ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x,
+         metatiles = mapLayout->secondaryTileset->metatiles;
+         metatileId -= NUM_METATILES_IN_PRIMARY;
+     }
++#ifdef PLATFORM_3DS
++    DrawMetatile(CtrFieldmap_LayerTypeOf(metatileId + (metatiles == mapLayout->primaryTileset->metatiles ? 0 : NUM_METATILES_IN_PRIMARY)),
++                 metatiles + metatileId * NUM_TILES_PER_METATILE, offset);
++#else
+     DrawMetatile(MapGridGetMetatileLayerTypeAt(x, y), metatiles + metatileId * NUM_TILES_PER_METATILE, offset);
++#endif
+ }
+ 
+ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
+@@ -308,6 +404,13 @@ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
+ 
+ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *cameraOffset, s32 x, s32 y)
+ {
++#ifdef PLATFORM_3DS
++    x = (x - gSaveBlock1Ptr->pos.x) * 2;
++    y = (y - gSaveBlock1Ptr->pos.y) * 2;
++    if (x < -2 * RING_WEST || x > 2 * RING_EAST || y < 0 || y >= 32)
++        return -1;
++    return RingOffset(cameraOffset->xTileOffset + x, cameraOffset->yTileOffset + y);
++#endif
+     x -= gSaveBlock1Ptr->pos.x;
+     x *= 2;
+     if (x >= 32 || x < 0)
 diff --git a/src/field_control_avatar.c b/src/field_control_avatar.c
 index b1b6465941133b927505be92d189a7c283e4722f..eee5866837d9776f44940c67b849cb49f26a0c51 100644
 --- a/src/field_control_avatar.c
@@ -922,10 +2286,30 @@ index b1b6465941133b927505be92d189a7c283e4722f..eee5866837d9776f44940c67b849cb49
      {
          gFieldInputRecord.pressedStartButton = TRUE;
 diff --git a/src/field_player_avatar.c b/src/field_player_avatar.c
-index ef086dda3a6bf2d175861d6a7be1831790208ecb..ec4205fce6e6ed5aebf32a6ffa5e548ef085701f 100644
+index ef086dda3a6bf2d175861d6a7be1831790208ecb..689151696347d8a0aeb2d0fabbf72cbfd56dc775 100644
 --- a/src/field_player_avatar.c
 +++ b/src/field_player_avatar.c
-@@ -1194,6 +1194,11 @@ bool8 PartyHasMonWithSurf(void)
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "bike.h"
+ #include "event_data.h"
+@@ -513,6 +516,11 @@ static void PlayerNotOnBikeMoving(u8 direction, u16 heldKeys)
+         return;
+     }
+ 
++#ifdef PLATFORM_3DS
++    // AUTO-RUN (the touch OPTIONS page): running unless B is held.
++    if (CtrOption_RunAlways() && FlagGet(FLAG_SYS_B_DASH))
++        heldKeys ^= B_BUTTON;
++#endif
+     if ((heldKeys & B_BUTTON) && FlagGet(FLAG_SYS_B_DASH)
+         && !IsRunningDisallowed(gObjectEvents[gPlayerAvatar.objectEventId].currentMetatileBehavior))
+     {
+@@ -1194,6 +1202,11 @@ bool8 PartyHasMonWithSurf(void)
              if (MonKnowsMove(&gPlayerParty[i], MOVE_SURF))
                  return TRUE;
          }
@@ -937,11 +2321,98 @@ index ef086dda3a6bf2d175861d6a7be1831790208ecb..ec4205fce6e6ed5aebf32a6ffa5e548e
      }
      return FALSE;
  }
+diff --git a/src/fieldmap.c b/src/fieldmap.c
+index 41567772299000ba5855419e5c39ad9373a34c20..ef49e9ced3a87ec1cc8ce73a787603365c8227a1 100644
+--- a/src/fieldmap.c
++++ b/src/fieldmap.c
+@@ -374,6 +374,59 @@ u32 MapGridGetMetatileIdAt(s32 x, s32 y)
+     return block & MAPGRID_METATILE_ID_MASK;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The metatile the 3DS's wide field view draws at (x, y). Past the backup
++// map's margins (MAP_OFFSET metatiles round the map, connections included)
++// the GBA's view never reaches and every cell reads as the border; the wide
++// view does, and there it shows the maps joined to this one as they lie,
++// drawn as the GBA draws their strip inside the margins: with the current
++// map's tilesets. Visual only: collisions and behaviours are the GBA's.
++u32 CtrFieldmap_DrawnMetatileAt(s32 x, s32 y)
++{
++    const struct MapConnections *connections = gMapHeader.connections;
++    s32 i;
++
++    if (AreCoordsWithinMapGridBounds(x, y) || connections == NULL || gMapHeader.mapLayout == NULL)
++        return MapGridGetMetatileIdAt(x, y);
++    for (i = 0; i < connections->count; i++)
++    {
++        const struct MapConnection *connection = &connections->connections[i];
++        const struct MapHeader *map = GetMapHeaderFromConnection(connection);
++        s32 offset = (s32)connection->offset, ox, oy, cw, ch;
++
++        if (map == NULL || map->mapLayout == NULL || map->mapLayout->map == NULL)
++            continue;
++        cw = map->mapLayout->width;
++        ch = map->mapLayout->height;
++        switch (connection->direction)
++        {
++        case CONNECTION_NORTH:
++            ox = offset + MAP_OFFSET, oy = MAP_OFFSET - ch;
++            break;
++        case CONNECTION_SOUTH:
++            ox = offset + MAP_OFFSET, oy = gMapHeader.mapLayout->height + MAP_OFFSET;
++            break;
++        case CONNECTION_WEST:
++            ox = MAP_OFFSET - cw, oy = offset + MAP_OFFSET;
++            break;
++        case CONNECTION_EAST:
++            ox = gMapHeader.mapLayout->width + MAP_OFFSET, oy = offset + MAP_OFFSET;
++            break;
++        default:
++            continue;
++        }
++        if (x >= ox && x < ox + cw && y >= oy && y < oy + ch)
++            return map->mapLayout->map[(y - oy) * cw + (x - ox)] & MAPGRID_METATILE_ID_MASK;
++    }
++    return MapGridGetMetatileIdAt(x, y);
++}
++
++u8 CtrFieldmap_LayerTypeOf(u32 metatileId)
++{
++    return GetAttributeByMetatileIdAndMapLayout(gMapHeader.mapLayout, metatileId, METATILE_ATTRIBUTE_LAYER_TYPE);
++}
++#endif
++
+ u32 ExtractMetatileAttribute(u32 attributes, u8 attributeType)
+ {
+     if (attributeType >= METATILE_ATTRIBUTE_COUNT) // Check for METATILE_ATTRIBUTES_ALL
+diff --git a/src/help_system_util.c b/src/help_system_util.c
+index d07881e00ab9fcd3285c572d8cd63e2dac677b75..b4dc60b2f2329ba94b65fe903ccb9fb1a285ed32 100644
+--- a/src/help_system_util.c
++++ b/src/help_system_util.c
+@@ -45,6 +45,10 @@ u8 RunHelpSystemCallback(void)
+     {
+     case 0:
+         sInHelpSystem = 0;
++#ifdef PLATFORM_3DS
++        // No help screen on L or R: the buttons do nothing in HELP mode.
++        return 0;
++#endif
+         if (gSaveBlock2Ptr->optionsButtonMode != OPTIONS_BUTTON_MODE_HELP)
+             return 0;
+         if (JOY_NEW(R_BUTTON) && gHelpSystemToggleWithRButtonDisabled == TRUE)
 diff --git a/src/intro.c b/src/intro.c
-index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f984daa19 100644
+index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..3c61890ab5b5ea603a4ce57b2da08c0a5fcb7abe 100644
 --- a/src/intro.c
 +++ b/src/intro.c
-@@ -973,12 +973,16 @@ static bool8 SetUpCopyrightScreen(void)
+@@ -16,6 +16,7 @@
+ #include "trig.h"
+ #include "constants/songs.h"
+ #include "constants/sound.h"
++#include "platform.h"
+ 
+ /*
+     The intro is grouped into the following scenes
+@@ -973,12 +974,16 @@ static bool8 SetUpCopyrightScreen(void)
              {
                  if (sGcmb.gcmb_field_2 == 2)
                  {
@@ -958,6 +2429,683 @@ index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..2e92c40aa27d8b81a85351ff0a74d98f
                  }
              }
              else
+@@ -1007,6 +1012,16 @@ void CB2_InitCopyrightScreenAfterBootup(void)
+         if (gSaveFileStatus == SAVE_STATUS_EMPTY || gSaveFileStatus == SAVE_STATUS_INVALID)
+             Sav2_ClearSetDefault();
+         SetPokemonCryStereo(gSaveBlock2Ptr->optionsSound);
++#ifdef PLATFORM_3DS
++        // Suspended (the bottom screen's ASSIST tab): straight back in,
++        // without the intro and the title screen.
++        if (gSaveFileStatus == SAVE_STATUS_OK && CtrResume_Take())
++        {
++            ResetSerial();
++            gMain.state = 0;
++            CtrMainMenu_Resume();
++        }
++#endif
+     }
+ }
+ 
+diff --git a/src/item_menu.c b/src/item_menu.c
+index 8f52ead00ec1e34df74dadb71aa23439d507b073..e8f92a29ebd7a10914ec96ca3f13da9b7f2a4926 100644
+--- a/src/item_menu.c
++++ b/src/item_menu.c
+@@ -11,6 +11,7 @@
+ #include "help_system.h"
+ #include "item.h"
+ #include "item_menu.h"
++#include "platform.h"
+ #include "item_menu_icons.h"
+ #include "item_use.h"
+ #include "link.h"
+@@ -101,6 +102,10 @@ static void Task_AnimateWin0v(u8 taskId);
+ static void ShowBagOrBeginWin0OpenTask(void);
+ static void All_CalculateNItemsAndMaxShowed(void);
+ static void Task_BagMenu_HandleInput(u8 taskId);
++#ifdef PLATFORM_3DS
++static bool8 CtrGameBag_TakeList(u8 taskId);
++static u8 CtrGameBag_TakeMenu(void);
++#endif
+ static void Task_ItemContextMenuByLocation(u8 taskId);
+ static void Bag_FillMessageBoxWithPalette(u32 a0);
+ static u8 ProcessPocketSwitchInput(u8 taskId, u8 pocketId);
+@@ -304,6 +309,65 @@ static const u8 sBlit_SelectButton[] = INCBIN_U8("graphics/interface/select_butt
+ #define tSwitchCounter data[12]
+ #define tSwitchState   data[13]
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen's bag (3ds_frlg_bag.inc): an item picked there, and
++// what to do with it once this bag is up (CTR_BAG_*): its entry in the
++// item's menu is chosen as if by hand.
++enum { CTR_BAG_USE, CTR_BAG_GIVE, CTR_BAG_TOSS, CTR_BAG_SHOW, CTR_BAG_NONE = 0xFF };
++static u8 sCtrBagAction = CTR_BAG_NONE, sCtrBagRun = CTR_BAG_NONE;
++static u8 sCtrBagPocket;
++static u16 sCtrBagIndex;
++
++void CtrBagMenu_Prepare(u8 pocket, u16 index, u8 action)
++{
++    sCtrBagAction = action;
++    sCtrBagPocket = pocket;
++    sCtrBagIndex = index;
++    gBagMenuState.pocket = pocket;
++}
++
++// After the bag has counted its items: the cursor on the one picked.
++static void CtrBagMenu_PlaceCursor(void)
++{
++    u8 p = sCtrBagPocket, max, n;
++
++    if (sCtrBagAction == CTR_BAG_NONE || gBagMenuState.pocket != p)
++        return;
++    max = sBagMenuDisplay->maxShowed[p];
++    n = sBagMenuDisplay->nItems[p] + 1;
++    if (sCtrBagIndex >= n - 1)
++    {
++        sCtrBagAction = CTR_BAG_NONE;
++        return;
++    }
++    {
++        int top = sCtrBagIndex - max / 2;
++
++        if (top > n - max)
++            top = n - max;
++        if (top < 0)
++            top = 0;
++        gBagMenuState.cursorPos[p] = top;
++        gBagMenuState.itemsAbove[p] = sCtrBagIndex - top;
++    }
++}
++
++static bool8 CtrBagMenu_Matches(u8 menuAction, u8 action)
++{
++    switch (action)
++    {
++    case CTR_BAG_USE:
++        return menuAction == ITEMMENUACTION_USE || menuAction == ITEMMENUACTION_CHECK
++            || menuAction == ITEMMENUACTION_OPEN || menuAction == ITEMMENUACTION_WALK;
++    case CTR_BAG_GIVE:
++        return menuAction == ITEMMENUACTION_GIVE;
++    case CTR_BAG_TOSS:
++        return menuAction == ITEMMENUACTION_TOSS;
++    }
++    return FALSE;
++}
++#endif
++
+ void GoToBagMenu(u8 location, u8 pocket, MainCallback bagCallback)
+ {
+     u8 i;
+@@ -444,6 +508,9 @@ static bool8 LoadBagMenuGraphics(void)
+         All_CalculateNItemsAndMaxShowed();
+         CalculateInitialCursorPosAndItemsAbove();
+         UpdatePocketScrollPositions();
++#ifdef PLATFORM_3DS
++        CtrBagMenu_PlaceCursor();
++#endif
+         gMain.state++;
+         break;
+     case 11:
+@@ -1047,6 +1114,30 @@ static void Task_BagMenu_HandleInput(u8 taskId)
+         return;
+     if (IsActiveOverworldLinkBusy() == TRUE)
+         return;
++#ifdef PLATFORM_3DS
++    if (sCtrBagAction != CTR_BAG_NONE)
++    {
++        u8 action = sCtrBagAction;
++
++        sCtrBagAction = CTR_BAG_NONE;
++        ListMenuGetScrollAndRow(data[0], &cursorPos, &itemsAbove);
++        if (action != CTR_BAG_SHOW && gBagMenuState.location == ITEMMENULOCATION_FIELD
++            && cursorPos + itemsAbove < sBagMenuDisplay->nItems[gBagMenuState.pocket])
++        {
++            input = cursorPos + itemsAbove;
++            BagDestroyPocketScrollArrowPair();
++            bag_menu_print_cursor_(data[0], 2);
++            data[1] = input;
++            data[2] = BagGetQuantityByPocketPosition(gBagMenuState.pocket + 1, input);
++            gSpecialVar_ItemId = BagGetItemIdByPocketPosition(gBagMenuState.pocket + 1, input);
++            sCtrBagRun = action;
++            gTasks[taskId].func = Task_ItemContextMenuByLocation;
++            return;
++        }
++    }
++    if (CtrGameBag_TakeList(taskId))
++        return;
++#endif
+     switch (ProcessPocketSwitchInput(taskId, gBagMenuState.pocket))
+     {
+     case 1:
+@@ -1446,6 +1537,33 @@ static void Task_FieldItemContextMenuHandleInput(u8 taskId)
+     s8 input;
+     if (IsActiveOverworldLinkBusy() != TRUE)
+     {
++#ifdef PLATFORM_3DS
++        if (sCtrBagRun != CTR_BAG_NONE)
++        {
++            u8 action = sCtrBagRun, i;
++
++            sCtrBagRun = CTR_BAG_NONE;
++            for (i = 0; i < sContextMenuNumItems; i++)
++            {
++                if (CtrBagMenu_Matches(sContextMenuItemsPtr[i], action))
++                {
++                    PlaySE(SE_SELECT);
++                    sItemMenuContextActions[sContextMenuItemsPtr[i]].func.void_u8(taskId);
++                    return;
++                }
++            }
++        }
++        {
++            u8 pick = CtrGameBag_TakeMenu();
++
++            if (pick < sContextMenuNumItems || pick == CTR_GAMEBAG_CANCEL)
++            {
++                PlaySE(SE_SELECT);
++                sItemMenuContextActions[pick == CTR_GAMEBAG_CANCEL ? ITEMMENUACTION_CANCEL : sContextMenuItemsPtr[pick]].func.void_u8(taskId);
++                return;
++            }
++        }
++#endif
+         input = Menu_ProcessInputNoWrapAround();
+         switch (input)
+         {
+@@ -2019,6 +2137,28 @@ static void Task_TryDoItemDeposit(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen's item shortcuts: an item used from the field as the
++// registered one is with SELECT (data[3] = 1: from the field).
++bool8 CtrField_UseItem(u16 item)
++{
++    u8 taskId;
++
++    if (item == ITEM_NONE || InUnionRoom() == TRUE || !CheckBagHasItem(item, 1))
++        return FALSE;
++    DismissMapNamePopup();
++    ChangeBgY(0, 0, 0);
++    LockPlayerFieldControls();
++    FreezeObjectEvents();
++    HandleEnforcedLookDirectionOnPlayerStopMoving();
++    StopPlayerAvatar();
++    gSpecialVar_ItemId = item;
++    taskId = CreateTask(ItemId_GetFieldFunc(item), 8);
++    gTasks[taskId].data[3] = 1;
++    return TRUE;
++}
++#endif
++
+ bool8 UseRegisteredKeyItemOnField(void)
+ {
+     u8 taskId;
+@@ -2395,3 +2535,142 @@ static void Task_Bag_TeachyTvTMs(u8 taskId)
+         data[8]++;
+     }
+ }
++
++#ifdef PLATFORM_3DS
++// The game's own bag on the touch screen (3ds_frlg_gamebag.inc). While its
++// list waits (CTR_GAMEBAG_LIST, ready) the bottom screen picks an item, a
++// pocket or CANCEL; while the item's menu waits (CTR_GAMEBAG_MENU) one of
++// its entries; each is taken as if chosen by hand. Anything else the bag
++// asks (how many, YES/NO, a message) is CTR_GAMEBAG_BUSY: the bottom screen
++// has buttons for the game's keys then.
++static u8 sCtrGameBagPick = 0xFF, sCtrGameBagPickPhase;
++
++void CtrGameBag_Send(u8 phase, u8 pick)
++{
++    sCtrGameBagPick = pick;
++    sCtrGameBagPickPhase = phase;
++}
++
++static u8 CtrGameBag_Take(u8 phase)
++{
++    u8 pick = sCtrGameBagPick;
++
++    if (pick == 0xFF || sCtrGameBagPickPhase != phase)
++        return 0xFF;
++    sCtrGameBagPick = 0xFF;
++    return pick;
++}
++
++static u8 CtrGameBag_TakeMenu(void)
++{
++    return CtrGameBag_Take(CTR_GAMEBAG_MENU);
++}
++
++// The list on the item picked, as if moved there by hand.
++static void CtrGameBag_ListTo(u8 taskId, u16 index)
++{
++    s16 *data = gTasks[taskId].data;
++    u8 p = gBagMenuState.pocket;
++    u16 total = sBagMenuDisplay->nItems[p] + 1, show = sBagMenuDisplay->maxShowed[p], pos = 0, row = index;
++
++    if (total > show)
++    {
++        pos = index < show / 2 ? 0 : index - show / 2;
++        if (pos > total - show)
++            pos = total - show;
++        row = index - pos;
++    }
++    DestroyListMenuTask(data[0], NULL, NULL);
++    gBagMenuState.cursorPos[p] = pos;
++    gBagMenuState.itemsAbove[p] = row;
++    Bag_BuildListMenuTemplate(p);
++    data[0] = ListMenuInit(&gMultiuseListMenuTemplate, pos, row);
++}
++
++static bool8 CtrGameBag_TakeList(u8 taskId)
++{
++    s16 *data = gTasks[taskId].data;
++    u8 pick = CtrGameBag_Take(CTR_GAMEBAG_LIST), p = gBagMenuState.pocket;
++
++    if (pick == 0xFF)
++        return FALSE;
++    if (pick == CTR_GAMEBAG_CANCEL)
++    {
++        PlaySE(SE_SELECT);
++        gSpecialVar_ItemId = ITEM_NONE;
++        Bag_BeginCloseWin0Animation();
++        gTasks[taskId].func = ItemMenu_StartFadeToExitCallback;
++        return TRUE;
++    }
++    if (pick & CTR_GAMEBAG_POCKET)
++    {
++        u8 want = pick & ~CTR_GAMEBAG_POCKET;
++
++        if (sBagMenuDisplay->pocketSwitchMode != 0 || want == p || want > POCKET_POKE_BALLS - 1)
++            return FALSE;
++        PlaySE(SE_BAG_POCKET);
++        SwitchPockets(taskId, want > p ? 1 : -1, FALSE);
++        if (want != p + (want > p ? 1 : -1))
++            CtrGameBag_Send(CTR_GAMEBAG_LIST, pick); // one pocket at a time
++        return TRUE;
++    }
++    if (pick >= sBagMenuDisplay->nItems[p])
++        return FALSE;
++    CtrGameBag_ListTo(taskId, pick);
++    PlaySE(SE_SELECT);
++    BagDestroyPocketScrollArrowPair();
++    bag_menu_print_cursor_(data[0], 2);
++    data[1] = pick;
++    data[2] = BagGetQuantityByPocketPosition(p + 1, pick);
++    gSpecialVar_ItemId = BagGetItemIdByPocketPosition(p + 1, pick);
++    gTasks[taskId].func = Task_ItemContextMenuByLocation;
++    return TRUE;
++}
++
++bool8 CtrGameBag_Get(u8 *location, u8 *pocket, u16 *cursor, u8 *phase, bool8 *ready, bool8 *canSwitch)
++{
++    u8 taskId;
++
++    if (sBagMenuDisplay == NULL || gMain.callback2 != CB2_BagMenuRun
++     || gBagMenuState.location > ITEMMENULOCATION_BATTLE || sCtrBagAction != CTR_BAG_NONE
++     || sCtrBagRun != CTR_BAG_NONE || gBagMenuState.pocket > POCKET_POKE_BALLS - 1)
++        return FALSE;
++    *location = gBagMenuState.location;
++    *pocket = gBagMenuState.pocket;
++    *cursor = gBagMenuState.cursorPos[*pocket] + gBagMenuState.itemsAbove[*pocket];
++    *canSwitch = sBagMenuDisplay->pocketSwitchMode == 0;
++    *ready = FALSE;
++    if ((taskId = FindTaskIdByFunc(Task_BagMenu_HandleInput)) != TASK_NONE
++     || FindTaskIdByFunc(Task_AnimateSwitchPockets) != TASK_NONE)
++    {
++        *phase = CTR_GAMEBAG_LIST;
++        *ready = taskId != TASK_NONE && !gPaletteFade.active && !FuncIsActiveTask(Task_AnimateWin0v)
++              && IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else if (FindTaskIdByFunc(Task_FieldItemContextMenuHandleInput) != TASK_NONE)
++    {
++        *phase = CTR_GAMEBAG_MENU;
++        *ready = IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else
++        *phase = CTR_GAMEBAG_BUSY;
++    if (sCtrGameBagPick != 0xFF && sCtrGameBagPickPhase != *phase)
++        sCtrGameBagPick = 0xFF; // too late for it
++    return TRUE;
++}
++
++// The item's menu: how many entries, and each one's action and name.
++u8 CtrGameBag_Menu(u8 *actions, u8 max)
++{
++    u8 i;
++
++    for (i = 0; i < sContextMenuNumItems && i < max; i++)
++        actions[i] = sContextMenuItemsPtr[i];
++    return i;
++}
++
++const u8 *CtrGameBag_ActionName(u8 action)
++{
++    return action < NELEMS(sItemMenuContextActions) ? sItemMenuContextActions[action].text : gString_Dummy;
++}
++#endif
+diff --git a/src/item_use.c b/src/item_use.c
+index 954f4821d469a342865875f4e36cd1abec91409f..3d05e10620b30618d3e417a6ef44f4b6fc763ed9 100644
+--- a/src/item_use.c
++++ b/src/item_use.c
+@@ -547,6 +547,11 @@ static void Task_InitTeachyTvFromField(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The last Repel used, for another when it wears off (CtrShouldOfferAnotherRepel).
++static u16 sCtrLastRepel;
++#endif
++
+ void FieldUseFunc_Repel(u8 taskId)
+ {
+     if (VarGet(VAR_REPEL_STEP_COUNT) == 0)
+@@ -554,9 +559,15 @@ void FieldUseFunc_Repel(u8 taskId)
+         PlaySE(SE_REPEL);
+         gTasks[taskId].func = Task_UseRepel;
+     }
++#ifdef PLATFORM_3DS
++    // From the field too: the bottom screen's item shortcuts (data[3]).
++    else
++        DisplayItemMessageInCurrentContext(taskId, gTasks[taskId].data[3], FONT_NORMAL, gText_RepelEffectsLingered);
++#else
+     else
+         // An earlier repel is still in effect
+         DisplayItemMessageInBag(taskId, FONT_NORMAL, gText_RepelEffectsLingered, Task_ReturnToBagFromContextMenu);
++#endif
+ }
+ 
+ static void Task_UseRepel(u8 taskId)
+@@ -565,11 +576,59 @@ static void Task_UseRepel(u8 taskId)
+     {
+         ItemUse_SetQuestLogEvent(QL_EVENT_USED_ITEM, NULL, gSpecialVar_ItemId, 0xFFFF);
+         VarSet(VAR_REPEL_STEP_COUNT, ItemId_GetHoldEffectParam(gSpecialVar_ItemId));
++#ifdef PLATFORM_3DS
++        sCtrLastRepel = gSpecialVar_ItemId;
++#endif
+         RemoveUsedItem();
++#ifdef PLATFORM_3DS
++        if (gTasks[taskId].data[3])
++        {
++            DisplayItemMessageOnField(taskId, FONT_NORMAL, gStringVar4, Task_ItemUse_CloseMessageBoxAndReturnToField);
++            return;
++        }
++#endif
+         DisplayItemMessageInBag(taskId, FONT_NORMAL, gStringVar4, Task_ReturnToBagFromContextMenu);
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The Repel prompt (data/scripts/repel.inc): when a Repel wears off, another
++// of the kind last used (or the strongest the Bag has), with the player's yes.
++static u16 CtrAnotherRepel(void)
++{
++    static const u16 repels[] = {ITEM_MAX_REPEL, ITEM_SUPER_REPEL, ITEM_REPEL};
++    u8 i;
++
++    if (sCtrLastRepel != ITEM_NONE && CheckBagHasItem(sCtrLastRepel, 1))
++        return sCtrLastRepel;
++    for (i = 0; i < NELEMS(repels); i++)
++        if (CheckBagHasItem(repels[i], 1))
++            return repels[i];
++    return ITEM_NONE;
++}
++
++void CtrShouldOfferAnotherRepel(void)
++{
++    u16 repel = CtrAnotherRepel();
++
++    gSpecialVar_Result = repel != ITEM_NONE;
++    if (repel != ITEM_NONE)
++        CopyItemName(repel, gStringVar1);
++}
++
++void CtrUseAnotherRepel(void)
++{
++    u16 repel = CtrAnotherRepel();
++
++    if (repel == ITEM_NONE)
++        return;
++    VarSet(VAR_REPEL_STEP_COUNT, ItemId_GetHoldEffectParam(repel));
++    sCtrLastRepel = repel;
++    RemoveBagItem(repel, 1);
++    CopyItemName(repel, gStringVar2);
++}
++#endif
++
+ static void RemoveUsedItem(void)
+ {
+     RemoveBagItem(gSpecialVar_ItemId, 1);
+diff --git a/src/itemfinder.c b/src/itemfinder.c
+index deaa0266162e5c29058bc5156bfd1e01ab360390..49543240c58cf618cee61bf82619d8c8bdf65c2e 100644
+--- a/src/itemfinder.c
++++ b/src/itemfinder.c
+@@ -656,3 +656,39 @@ static void SpriteCallback_DestroyStar(struct Sprite *sprite)
+ #undef spDeltaY
+ #undef spDeltaX
+ #undef spData0
++
++#ifdef PLATFORM_3DS
++#include "field_effect.h"
++#include "constants/field_effects.h"
++// Hidden item shine (OPTIONS, ASSIST): a small sparkle now and then on each
++// hidden item still on the screen (the wide field's too), so it can be seen
++// without the Itemfinder. Called each frame the player is free (overworld.c).
++void CtrHiddenItems_Sparkle(void)
++{
++    static u8 sTimer;
++    const struct MapEvents *events = gMapHeader.events;
++    s16 x, y, dx, dy;
++    u8 i, shown = 0;
++
++    if (++sTimer < 80)
++        return;
++    sTimer = 0;
++    PlayerGetDestCoords(&x, &y);
++    for (i = 0; i < events->bgEventCount && shown < 4; i++)
++    {
++        const struct BgEvent *e = &events->bgEvents[i];
++
++        if (e->kind != 7 || FlagGet(GetHiddenItemAttr(e->bgUnion.hiddenItem, HIDDEN_ITEM_FLAG)))
++            continue;
++        dx = e->x + 7 - x;
++        dy = e->y + 7 - y;
++        if (dx < -13 || dx > 13 || dy < -8 || dy > 8)
++            continue;
++        gFieldEffectArguments[0] = e->x;
++        gFieldEffectArguments[1] = e->y;
++        gFieldEffectArguments[2] = 1;
++        FieldEffectStart(FLDEFF_SPARKLE);
++        shown++;
++    }
++}
++#endif
+diff --git a/src/learn_move.c b/src/learn_move.c
+index 0529644fa3face25ae3cd04c4128925a591bbba9..b023ca44ecda5f0dd58b800bfd5f99c7f84e208c 100644
+--- a/src/learn_move.c
++++ b/src/learn_move.c
+@@ -6,6 +6,7 @@
+ #include "trig.h"
+ #include "field_fadetransition.h"
+ #include "overworld.h"
++#include "platform.h"
+ #include "new_menu_helpers.h"
+ #include "menu.h"
+ #include "list_menu.h"
+@@ -152,6 +153,7 @@ struct LearnMoveGfxResources
+ 
+ static EWRAM_DATA struct LearnMoveGfxResources * sMoveRelearner = NULL;
+ 
++
+ static void Task_InitMoveRelearnerMenu(u8 taskId);
+ static void CB2_MoveRelearner_Init(void);
+ static void CB2_MoveRelearner(void);
+@@ -381,6 +383,19 @@ static void Task_InitMoveRelearnerMenu(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// From the bottom screen's party (start_menu.c): the relearner for one
++// Pokémon, free, then back to the field.
++static EWRAM_DATA bool8 sCtrFromField = FALSE;
++
++void CtrMoveRelearner_OpenFromField(u8 slot)
++{
++    sCtrFromField = TRUE;
++    gSpecialVar_0x8004 = slot;
++    SetMainCallback2(CB2_MoveRelearner_Init);
++}
++#endif
++
+ static void MoveRelearnerLoadBgGfx(void)
+ {
+     int i;
+@@ -401,6 +416,11 @@ static void MoveRelearnerLoadBgGfx(void)
+         LoadUserWindowGfx(0, 1, BG_PLTT_ID(14));
+         ListMenuLoadStdPalAt(BG_PLTT_ID(13), 1);
+         LoadPalette(gMoveRelearner_Pal, BG_PLTT_ID(0), PLTT_SIZE_4BPP);
++#ifdef PLATFORM_3DS
++        // The list and the messages print with palette 15, which on the GBA
++        // is left over from the field's message box; here it may be empty.
++        LoadPalette(GetTextWindowPalette(0), BG_PLTT_ID(15), PLTT_SIZE_4BPP);
++#endif
+         DecompressAndLoadBgGfxUsingHeap(1, gMoveRelearner_Gfx, 0, 0, 0);
+         CopyToBgTilemapBuffer(1, gMoveRelearner_Tilemap, 0, 0);
+         CopyBgTilemapBufferToVram(1);
+@@ -619,6 +639,14 @@ static void MoveRelearnerStateMachine(void)
+         {
+             FreeAllWindowBuffers();
+             Free(sMoveRelearner);
++#ifdef PLATFORM_3DS
++            if (sCtrFromField)
++            {
++                sCtrFromField = FALSE;
++                SetMainCallback2(CB2_ReturnToFieldWithOpenMenu);
++                break;
++            }
++#endif
+             SetMainCallback2(CB2_ReturnToField);
+         }
+         break;
+@@ -772,8 +800,103 @@ static void MoveRelearnerInitListMenuBuffersEtc(void)
+     gMultiuseListMenuTemplate.totalItems = count + 1;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The touch list (3ds_frlg_relearn.inc): what it shows and what the
++// relearner is at: its list (ready: waiting for a move), a YES/NO question
++// (ready: waiting for the answer) or its messages (text). A move it picked,
++// or an answer, is taken as if chosen with A.
++bool8 CtrRelearn_Get(struct Pokemon **mon, const u16 **moves, u8 *count, u8 *phase, bool8 *ready, const u8 **text)
++{
++    u8 state;
++
++    if (sMoveRelearner == NULL || gMain.callback2 != CB2_MoveRelearner || sMoveRelearner->numLearnableMoves == 0)
++        return FALSE;
++    state = sMoveRelearner->state;
++    switch (state)
++    {
++    case MENU_STATE_FADE_AND_RETURN:
++    case MENU_STATE_RETURN_TO_FIELD:
++    case MENU_STATE_SHOW_MOVE_SUMMARY_SCREEN:
++        return FALSE; // leaving
++    }
++    *mon = &gPlayerParty[sMoveRelearner->selectedPartyMember];
++    *moves = sMoveRelearner->learnableMoves;
++    *count = sMoveRelearner->numLearnableMoves - 1; // less CANCEL
++    *text = gStringVar4;
++    if (state <= MENU_STATE_IDLE_BATTLE_MODE)
++    {
++        *phase = CTR_RELEARN_LIST;
++        *ready = state == MENU_STATE_IDLE_BATTLE_MODE && !gPaletteFade.active;
++    }
++    else if (state == MENU_STATE_TEACH_MOVE_CONFIRM || state == MENU_STATE_GIVE_UP_CONFIRM
++          || state == MENU_STATE_CONFIRM_DELETE_OLD_MOVE || state == MENU_STATE_CONFIRM_STOP_TEACHING)
++    {
++        *phase = CTR_RELEARN_ASK;
++        *ready = !IsTextPrinterActive(7) && !gPaletteFade.active;
++    }
++    else if (state == MENU_STATE_PRINT_TEACH_MOVE_PROMPT || state == MENU_STATE_PRINT_GIVE_UP_PROMPT)
++    {
++        *phase = CTR_RELEARN_ASK; // the question still printing
++        *ready = FALSE;
++    }
++    else
++    {
++        *phase = CTR_RELEARN_BUSY;
++        *ready = FALSE;
++    }
++    return TRUE;
++}
++
++// The game's list moved to the pick, so that what it shows behind the
++// question ("Teach ...?") is the move asked about.
++static void CtrRelearn_ListTo(u8 index)
++{
++    u16 total = sMoveRelearner->numLearnableMoves, show = sMoveRelearnerListMenuTemplate.maxShowed;
++    u16 pos = 0, row = index;
++
++    if (total > show)
++    {
++        pos = index < show / 2 ? 0 : index - show / 2;
++        if (pos > total - show)
++            pos = total - show;
++        row = index - pos;
++    }
++    DestroyListMenuTask(sMoveRelearner->listMenuTaskId, NULL, NULL);
++    sMoveRelearner->listMenuScrollPos = pos;
++    sMoveRelearner->listMenuScrollRow = row;
++    gMultiuseListMenuTemplate = sMoveRelearnerListMenuTemplate;
++    gMultiuseListMenuTemplate.items = sMoveRelearner->listMenuItems;
++    gMultiuseListMenuTemplate.totalItems = total;
++    MoveLearnerInitListMenu();
++}
++#endif
++
+ static void MoveRelearnerMenuHandleInput(void)
+ {
++#ifdef PLATFORM_3DS
++    u8 pick = CtrRelearn_TakePick();
++
++    if (pick != 0xFF)
++    {
++        bool8 cancel = pick >= sMoveRelearner->numLearnableMoves - 1;
++
++        CtrRelearn_ListTo(cancel ? sMoveRelearner->numLearnableMoves - 1 : pick);
++        sMoveRelearner->selectedIndex = cancel ? 0xFE : pick;
++        sMoveRelearner->scheduleMoveInfoUpdate = TRUE;
++        if (!cancel)
++        {
++            sMoveRelearner->state = 8;
++            StringCopy(gStringVar2, sMoveRelearner->listMenuStrbufs[sMoveRelearner->selectedIndex]);
++            StringExpandPlaceholdersAndPrintTextOnWindow7Color2(gText_TeachMoveQues);
++        }
++        else
++        {
++            sMoveRelearner->state = 12;
++            StringExpandPlaceholdersAndPrintTextOnWindow7Color2(gText_GiveUpTryingToTeachNewMove);
++        }
++        return;
++    }
++#endif
+     ListMenu_ProcessInput(sMoveRelearner->listMenuTaskId);
+     if (JOY_NEW(A_BUTTON))
+     {
+@@ -895,7 +1018,16 @@ static void MoveRelearnerMenu_MoveCursorFunc(s32 itemIndex, bool8 onInit, struct
+ 
+ static s8 YesNoMenuProcessInput(void)
+ {
++#ifdef PLATFORM_3DS
++    s8 input = CtrRelearn_TakePick(); // the bottom screen's YES (0) or NO (1)
++
++    if (input == 0 || input == 1)
++        DestroyYesNoMenu();
++    else
++        input = Menu_ProcessInputNoWrapClearOnChoose();
++#else
+     s8 input = Menu_ProcessInputNoWrapClearOnChoose();
++#endif
+     if (input != -2)
+     {
+         PutWindowTilemap(6);
 diff --git a/src/librfu_intr.c b/src/librfu_intr.c
 index e97072a8575baff21567fb8fbcc5a867b9abb1f5..56bc33285bf2e9ef2eda33acbf707283aae5b60a 100644
 --- a/src/librfu_intr.c
@@ -1048,6 +3196,97 @@ index 84506bf0e9a2374bbd8b06c6e78e03905927d17a..b262df9e59cae36ae5d4bc454590d161
  
      SetWirelessCommType1();
      InitRFUAPI();
+diff --git a/src/list_menu.c b/src/list_menu.c
+index 36b81faec0de5f45d38c539954e3e22fe35aa51a..cf09e5a7bae8517e44aa01c9c23c0d75050af1ac 100644
+--- a/src/list_menu.c
++++ b/src/list_menu.c
+@@ -10,6 +10,9 @@
+ #include "strings.h"
+ #include "pokemon_icon.h"
+ #include "constants/songs.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ 
+ struct MysteryGiftLinkMenuStruct
+ {
+@@ -163,10 +166,76 @@ u8 ListMenuInitInRect(const struct ListMenuTemplate *listMenuTemplate, const str
+     return taskId;
+ }
+ 
++#ifdef PLATFORM_3DS
++// A row tapped on the touch screen (3ds_frlg_itemlist.inc): the list's
++// cursor taken there as if by the +Control Pad and, for CHOOSE, the row
++// chosen as if by A. Only for the list it was sent to, the next time that
++// list reads its input.
++static u8 sCtrListTask = 0xFF, sCtrListAct;
++static u16 sCtrListRow;
++
++void CtrList_Send(u8 listTaskId, u8 act, u16 row)
++{
++    sCtrListTask = listTaskId;
++    sCtrListAct = act;
++    sCtrListRow = row;
++}
++
++void CtrList_Drop(void)
++{
++    sCtrListTask = 0xFF;
++}
++
++u16 CtrList_Row(u8 listTaskId)
++{
++    struct ListMenu *list = (struct ListMenu *)gTasks[listTaskId].data;
++
++    return list->cursorPos + list->itemsAbove;
++}
++
++static bool8 CtrList_Take(u8 listTaskId, struct ListMenu *list, s32 *result)
++{
++    u16 row = sCtrListRow, at, guard;
++
++    if (sCtrListTask != listTaskId)
++        return FALSE;
++    sCtrListTask = 0xFF;
++    *result = LIST_NOTHING_CHOSEN;
++    if (sCtrListAct == CTR_LIST_CANCEL)
++    {
++        *result = LIST_CANCEL;
++        return TRUE;
++    }
++    if (row >= list->template.totalItems)
++        return TRUE;
++    at = list->cursorPos + list->itemsAbove;
++    for (guard = 0; at != row && guard < 4; guard++)
++    {
++        u16 by = row > at ? row - at : at - row;
++
++        ListMenuChangeSelection(list, TRUE, by > 255 ? 255 : by, row > at);
++        if (list->cursorPos + list->itemsAbove == at)
++            break;
++        at = list->cursorPos + list->itemsAbove;
++    }
++    if (sCtrListAct == CTR_LIST_CHOOSE && at == row)
++        *result = list->template.items[at].index;
++    return TRUE;
++}
++#endif
++
+ s32 ListMenu_ProcessInput(u8 listTaskId)
+ {
+     struct ListMenu *list = (struct ListMenu *)gTasks[listTaskId].data;
+ 
++#ifdef PLATFORM_3DS
++    {
++        s32 result;
++
++        if (CtrList_Take(listTaskId, list, &result))
++            return result;
++    }
++#endif
+     if (JOY_NEW(A_BUTTON))
+     {
+         return list->template.items[list->cursorPos + list->itemsAbove].index;
 diff --git a/src/load_save.c b/src/load_save.c
 index 8b723dd044c6024b3671bb890b25b56a53f99ec5..3e54ff587e4d85ebc70fecb044513170b417daba 100644
 --- a/src/load_save.c
@@ -1242,6 +3481,146 @@ index 542b0f5d16dd93107523d11163bfcb70a42b707a..1ba38bc2bfb5ef60fe9aba71c7fd2973
  }
  
  void SetVBlankCounter1Ptr(u32 *ptr)
+diff --git a/src/main_menu.c b/src/main_menu.c
+index 5cef7c46ea5dcaccbdb3698909e9fc23e7d00b9c..feba1f163cbee8c4914acb6189f3a7783a9205dd 100644
+--- a/src/main_menu.c
++++ b/src/main_menu.c
+@@ -16,6 +16,7 @@
+ #include "pokedex.h"
+ #include "text_window.h"
+ #include "text_window_graphics.h"
++#include "platform.h"
+ #include "constants/songs.h"
+ 
+ enum MainMenuType
+@@ -153,6 +154,18 @@ static void VBlankCB_MainMenu(void)
+     TransferPlttBuffer();
+ }
+ 
++#ifdef PLATFORM_3DS
++// After a quick suspend (intro.c): CONTINUE chosen as soon as the menu is up.
++static EWRAM_DATA bool8 sCtrResume = FALSE;
++void CB2_InitMainMenu(void);
++
++void CtrMainMenu_Resume(void)
++{
++    sCtrResume = TRUE;
++    SetMainCallback2(CB2_InitMainMenu);
++}
++#endif
++
+ void CB2_InitMainMenu(void)
+ {
+     MainMenuGpuInit(1);
+@@ -567,7 +580,14 @@ static void MoveWindowByMenuTypeAndCursorPos(u8 menuType, u8 cursorPos)
+ 
+ static bool8 HandleMenuInput(u8 taskId)
+ {
++#ifdef PLATFORM_3DS
++    bool8 resume = sCtrResume && gTasks[taskId].tMenuType != MAIN_MENU_NEWGAME && gTasks[taskId].tCursorPos == 0;
++
++    sCtrResume = FALSE;
++    if (JOY_NEW(A_BUTTON) || resume)
++#else
+     if (JOY_NEW(A_BUTTON))
++#endif
+     {
+         PlaySE(SE_SELECT);
+         IsWirelessAdapterConnected(); // called for its side effects only
+diff --git a/src/menu.c b/src/menu.c
+index 9ee9968cbce6a271e37cee856234a38c07904537..6d85be43383df0d538b76424eb5bbdb36ec151b4 100644
+--- a/src/menu.c
++++ b/src/menu.c
+@@ -5,6 +5,9 @@
+ #include "strings.h"
+ #include "text_window.h"
+ #include "constants/songs.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ 
+ struct Menu
+ {
+@@ -339,8 +342,55 @@ u8 Menu_GetCursorPos(void)
+     return sMenu.cursorPos;
+ }
+ 
++#ifdef PLATFORM_3DS
++// An entry tapped on the touch screen: the cursor taken there and the entry
++// chosen, as if by the +Control Pad and A (CTR_MENU_CANCEL: as if by B).
++static s8 sCtrMenuPick = CTR_MENU_NONE;
++
++void CtrMenu_Send(s8 pick)
++{
++    sCtrMenuPick = pick;
++}
++
++void CtrMenu_Drop(void)
++{
++    sCtrMenuPick = CTR_MENU_NONE;
++}
++
++s8 CtrMenu_Cursor(void)
++{
++    return sMenu.cursorPos;
++}
++
++static bool8 CtrMenu_Take(s8 *result)
++{
++    s8 pick = sCtrMenuPick;
++
++    if (pick == CTR_MENU_NONE)
++        return FALSE;
++    sCtrMenuPick = CTR_MENU_NONE;
++    if (pick == CTR_MENU_CANCEL)
++    {
++        *result = MENU_B_PRESSED;
++        return TRUE;
++    }
++    if (pick < sMenu.minCursorPos || pick > sMenu.maxCursorPos)
++        return FALSE;
++    if (pick != sMenu.cursorPos)
++        Menu_MoveCursorNoWrapAround(pick - sMenu.cursorPos);
++    if (!sMenu.APressMuted)
++        PlaySE(SE_SELECT);
++    *result = sMenu.cursorPos;
++    return TRUE;
++}
++#define CTR_MENU_TAKE() do { s8 r_; if (CtrMenu_Take(&r_)) return r_; } while (0)
++#else
++#define CTR_MENU_TAKE() do { } while (0)
++#endif
++
+ s8 Menu_ProcessInput(void)
+ {
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
+@@ -370,6 +420,7 @@ s8 Menu_ProcessInputNoWrapAround(void)
+ {
+     u8 oldPos = sMenu.cursorPos;
+ 
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
+@@ -397,6 +448,7 @@ s8 Menu_ProcessInputNoWrapAround(void)
+ 
+ s8 Menu_ProcessInput_other(void)
+ {
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
+@@ -426,6 +478,7 @@ s8 Menu_ProcessInputNoWrapAround_other(void)
+ {
+     u8 oldPos = sMenu.cursorPos;
+ 
++    CTR_MENU_TAKE();
+     if (JOY_NEW(A_BUTTON))
+     {
+         if (!sMenu.APressMuted)
 diff --git a/src/multiboot.c b/src/multiboot.c
 index b44c421dc565ad1750c30f60afb5b5c61a10fee8..93cb72b26b5766f47ef7a2c36034e948d798c706 100644
 --- a/src/multiboot.c
@@ -1638,10 +4017,28 @@ index b44c421dc565ad1750c30f60afb5b5c61a10fee8..93cb72b26b5766f47ef7a2c36034e948
  }
 +#endif
 diff --git a/src/naming_screen.c b/src/naming_screen.c
-index deef7054a11e4793ebfdb5e2710f9fc056540546..56b9a92e024b63a1a9d3945710c6dedf83b3fd31 100644
+index deef7054a11e4793ebfdb5e2710f9fc056540546..8c4c154a0b68bec0ad82d7a6491680daa17c6614 100644
 --- a/src/naming_screen.c
 +++ b/src/naming_screen.c
-@@ -723,6 +723,12 @@ static bool8 MainState_Exit(void)
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "gflib.h"
+ #include "data.h"
+ #include "keyboard_text.h"
+@@ -250,6 +253,9 @@ static void DummyGenderIcon(void);
+ static void DrawGenderIcon(void);
+ static void DeleteTextCharacter(void);
+ static u8 GetTextEntryPosition(void);
++#ifdef PLATFORM_3DS
++static u8 GetPreviousTextCaretPosition(void);
++#endif
+ static bool8 AddTextCharacter(void);
+ static void BufferCharacter(u8 character);
+ static void SaveInputText(void);
+@@ -723,6 +729,12 @@ static bool8 MainState_Exit(void)
          SetMainCallback2(sNamingScreen->returnCallback);
          DestroyTask(FindTaskIdByFunc(Task_NamingScreen));
          FreeAllWindowBuffers();
@@ -1654,11 +4051,134 @@ index deef7054a11e4793ebfdb5e2710f9fc056540546..56b9a92e024b63a1a9d3945710c6dedf
          FREE_AND_SET_NULL(sNamingScreen);
          RestoreHelpContext();
      }
+@@ -1468,11 +1480,96 @@ static bool8 (*const sKeyboardKeyHandlers[])(u8) =
+     [KEY_ROLE_OK]        = KeyboardKeyHandler_OK,
+ };
+ 
++#ifdef PLATFORM_3DS
++/*
++ * Typing on the touch screen (3ds_frlg_bottom.c): a tapped key waits here
++ * until the naming screen next takes input, and is then handled as the
++ * game's own keys are: a character as A on it, DEL as B, OK as A on OK.
++ */
++static u16 sCtrTouchKey;
++
++bool8 CtrNaming_Get(const u8 **title, const u8 **text, u8 *maxChars)
++{
++    if (sNamingScreen == NULL || gMain.callback2 != CB2_NamingScreen || sNamingScreen->template == NULL)
++        return FALSE;
++    // A Pokémon's: its species before the title, as DrawMonTextEntryBox has it.
++    if (sNamingScreen->templateNum == NAMING_SCREEN_CAUGHT_MON || sNamingScreen->templateNum == NAMING_SCREEN_NICKNAME)
++    {
++        static u8 sCtrTitle[32];
++
++        StringCopy(sCtrTitle, gSpeciesNames[sNamingScreen->monSpecies]);
++        StringAppendN(sCtrTitle, sNamingScreen->template->title, 15);
++        *title = sCtrTitle;
++    }
++    else
++        *title = sNamingScreen->template->title;
++    *text = sNamingScreen->textBuffer;
++    *maxChars = sNamingScreen->template->maxChars;
++    return TRUE;
++}
++
++// Who is being named, for the card on the top screen (3ds_frlg_card.inc).
++bool8 CtrNaming_Subject(u8 *templateNum, u16 *species, u32 *personality, u8 *gender)
++{
++    if (sNamingScreen == NULL || gMain.callback2 != CB2_NamingScreen || sNamingScreen->template == NULL)
++        return FALSE;
++    *templateNum = sNamingScreen->templateNum;
++    *species = sNamingScreen->monSpecies;
++    *personality = sNamingScreen->monPersonality;
++    *gender = (u8)sNamingScreen->monGender;
++    return TRUE;
++}
++
++void CtrNaming_Key(u16 key)
++{
++    sCtrTouchKey = key;
++}
++
++static bool8 CtrNaming_HandleKey(u16 key)
++{
++    u8 last = sNamingScreen->template->maxChars - 1;
++
++    switch (key & CTR_NAMING_KEY_KIND)
++    {
++    case CTR_NAMING_KEY_CHAR:
++        if (sNamingScreen->textBuffer[last] != EOS)
++            return FALSE; // full
++        BufferCharacter(key & 0xFF);
++        DrawTextEntry();
++        CopyBgTilemapBufferToVram(3);
++        PlaySE(SE_SELECT);
++        // No cursor press animation runs for a tap, so move to OK now
++        // rather than through STATE_MOVE_TO_OK_BUTTON, which waits on it.
++        if (GetPreviousTextCaretPosition() == last)
++            MoveCursorToOKButton();
++        return FALSE;
++    case CTR_NAMING_KEY_DELETE:
++        DeleteTextCharacter();
++        return FALSE;
++    case CTR_NAMING_KEY_OK:
++        PlaySE(SE_SELECT);
++        sNamingScreen->state = STATE_PRESSED_OK;
++        return TRUE;
++    }
++    return FALSE;
++}
++#endif
++
+ static bool8 HandleKeyboardEvent(void)
+ {
+     u8 input = GetInputEvent();
+     u8 keyRole = GetKeyRoleAtCursorPos();
+ 
++#ifdef PLATFORM_3DS
++    if (sCtrTouchKey != 0)
++    {
++        u16 key = sCtrTouchKey;
++
++        sCtrTouchKey = 0;
++        return CtrNaming_HandleKey(key);
++    }
++#endif
++
+     if (input == INPUT_SELECT)
+     {
+         return SwapKeyboardPage();
+diff --git a/src/oak_speech.c b/src/oak_speech.c
+index 77dd3db45486e6ab52c11222eb592ee7d52ae7dd..81ee7d5e9f2ce78548a80c14324ab8545d1a76a1 100644
+--- a/src/oak_speech.c
++++ b/src/oak_speech.c
+@@ -683,6 +683,15 @@ static void CB2_NewGameScene(void)
+     UpdatePaletteFade();
+ }
+ 
++#ifdef PLATFORM_3DS
++/* Oak's speech is running: its messages use the standard text box, which the
++ * touch screen shows as it does in the field. */
++bool8 CtrOakSpeech_Running(void)
++{
++    return gMain.callback2 == CB2_NewGameScene && sOakSpeechResources != NULL;
++}
++#endif
++
+ void StartNewGameScene(void)
+ {
+     gPlttBufferUnfaded[0] = RGB_BLACK;
 diff --git a/src/overworld.c b/src/overworld.c
-index 339014da46ae8543143edc99ab72bf7496203a0d..23ac1babc04aba172f6a20f110eba177538b3be5 100644
+index 339014da46ae8543143edc99ab72bf7496203a0d..e70ab876d3462158d7f82bd98732a077a20c527d 100644
 --- a/src/overworld.c
 +++ b/src/overworld.c
-@@ -439,6 +439,10 @@ static void LoadSaveblockObjEventScripts(void)
+@@ -1,4 +1,5 @@
+ #include "global.h"
++#include "platform.h"
+ #include "gflib.h"
+ #include "bg_regs.h"
+ #include "cable_club.h"
+@@ -439,6 +440,10 @@ static void LoadSaveblockObjEventScripts(void)
      const struct ObjectEventTemplate * src = gMapHeader.events->objectEvents;
      struct ObjectEventTemplate * savObjTemplates = gSaveBlock1Ptr->objectEventTemplates;
  
@@ -1669,11 +4189,229 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..23ac1babc04aba172f6a20f110eba177
      for (i = 0; i < OBJECT_EVENT_TEMPLATES_COUNT; i++)
      {
          savObjTemplates[i].script = src[i].script;
+@@ -706,7 +711,13 @@ void SetContinueGameWarpToDynamicWarp(int unused)
+ static const struct MapConnection * GetMapConnection(u8 dir)
+ {
+     s32 i;
+-    s32 count = gMapHeader.connections->count;
++    s32 count;
++
++#ifdef UBFIX
++    if (gMapHeader.connections == NULL)
++        return NULL;
++#endif
++    count = gMapHeader.connections->count;
+     const struct MapConnection *connection = gMapHeader.connections->connections;
+ 
+     if (connection == NULL)
+@@ -990,6 +1001,10 @@ void Overworld_SetWarpDestinationFromWarp(struct WarpData * warp)
+ 
+ static u16 GetLocationMusic(struct WarpData * warp)
+ {
++#ifdef PLATFORM_3DS
++    if (CtrJukebox_Kept())
++        return CtrJukebox_Kept();
++#endif
+     return Overworld_GetMapHeaderByGroupAndId(warp->mapGroup, warp->mapNum)->music;
+ }
+ 
+@@ -1036,6 +1051,11 @@ void Overworld_PlaySpecialMapMusic(void)
+ 
+     music = GetCurrLocationDefaultMusic();
+ 
++#ifdef PLATFORM_3DS
++    if (CtrJukebox_Kept())
++        ;
++    else
++#endif
+     if (gSaveBlock1Ptr->savedMusic)
+         music = gSaveBlock1Ptr->savedMusic;
+     else if (TestPlayerAvatarFlags(PLAYER_AVATAR_FLAG_SURFING) && Overworld_MusicCanOverrideMapMusic(MUS_SURF))
+@@ -1096,6 +1116,11 @@ void Overworld_ChangeMusicToDefault(void)
+ void Overworld_ChangeMusicTo(u16 newMusic)
+ {
+     u16 currentMusic = GetCurrentMapMusic();
++#ifdef PLATFORM_3DS
++    // The jukebox's song stays on the bike too.
++    if (CtrJukebox_Kept() && (newMusic == MUS_CYCLING || newMusic == MUS_SURF))
++        return;
++#endif
+     if (currentMusic != newMusic)
+         FadeOutAndPlayNewMapMusic(newMusic, 8);
+ }
+@@ -1192,6 +1217,10 @@ static void ChooseAmbientCrySpecies(void)
+ 
+ bool32 Overworld_MusicCanOverrideMapMusic(u16 music)
+ {
++#ifdef PLATFORM_3DS
++    if (CtrJukebox_Kept())
++        return FALSE;
++#endif
+     if (music == MUS_CYCLING || music == MUS_SURF)
+     {
+         if (gMapHeader.regionMapSectionId == MAPSEC_KANTO_VICTORY_ROAD || gMapHeader.regionMapSectionId == MAPSEC_ROUTE_23 || gMapHeader.regionMapSectionId == MAPSEC_INDIGO_PLATEAU)
+@@ -1308,24 +1337,42 @@ static const struct BgTemplate sOverworldBgTemplates[] = {
+     }, {
+         .bg = 1,
+         .charBaseIndex = 0,
++#ifdef PLATFORM_3DS
++        // 64 columns: the wide field's ring (field_camera.c)
++        .mapBaseIndex = 25,
++        .screenSize = 1,
++#else
+         .mapBaseIndex = 29,
+         .screenSize = 0,
++#endif
+         .paletteMode = 0,
+         .priority = 1,
+         .baseTile = 0x000
+     }, {
+         .bg = 2,
+         .charBaseIndex = 0,
++#ifdef PLATFORM_3DS
++        // 64 columns: the wide field's ring (field_camera.c)
++        .mapBaseIndex = 27,
++        .screenSize = 1,
++#else
+         .mapBaseIndex = 28,
+         .screenSize = 0,
++#endif
+         .paletteMode = 0,
+         .priority = 2,
+         .baseTile = 0x000
+     }, {
+         .bg = 3,
+         .charBaseIndex = 0,
++#ifdef PLATFORM_3DS
++        // 64 columns: the wide field's ring (field_camera.c)
++        .mapBaseIndex = 29,
++        .screenSize = 1,
++#else
+         .mapBaseIndex = 30,
+         .screenSize = 0,
++#endif
+         .paletteMode = 0,
+         .priority = 3,
+         .baseTile = 0x000
+@@ -1341,9 +1388,15 @@ static void InitOverworldBgs(void)
+     SetBgAttribute(1, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(2, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(3, BG_ATTR_MOSAIC, TRUE);
++#ifdef PLATFORM_3DS
++    gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE * 2);
++#else
+     gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE);
++#endif
+     SetBgTilemapBuffer(1, gBGTilemapBuffers2);
+     SetBgTilemapBuffer(2, gBGTilemapBuffers1);
+     SetBgTilemapBuffer(3, gBGTilemapBuffers3);
+@@ -1359,9 +1412,15 @@ static void InitOverworldBgs_NoResetHeap(void)
+     SetBgAttribute(1, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(2, BG_ATTR_MOSAIC, TRUE);
+     SetBgAttribute(3, BG_ATTR_MOSAIC, TRUE);
++#ifdef PLATFORM_3DS
++    gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE * 2);
++    gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE * 2);
++#else
+     gBGTilemapBuffers2 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers1 = AllocZeroed(BG_SCREEN_SIZE);
+     gBGTilemapBuffers3 = AllocZeroed(BG_SCREEN_SIZE);
++#endif
+     SetBgTilemapBuffer(1, gBGTilemapBuffers2);
+     SetBgTilemapBuffer(2, gBGTilemapBuffers1);
+     SetBgTilemapBuffer(3, gBGTilemapBuffers3);
+@@ -1413,6 +1472,10 @@ static void DoCB1_Overworld(u16 newKeys, u16 heldKeys)
+         {
+             player_step(fieldInput.dpadDirection, newKeys, heldKeys);
+         }
++#ifdef PLATFORM_3DS
++        if (CtrOption_HiddenItems())
++            CtrHiddenItems_Sparkle();
++#endif
+     }
+     RunQuestLogCB();
+ }
+@@ -1446,6 +1509,14 @@ static void DoCB1_Overworld_QuestLogPlayback(void)
+     FieldClearPlayerInput(&gQuestLogFieldInput);
+ }
+ 
++#ifdef PLATFORM_3DS
++// The 3DS shows the field across its whole top screen while it is on.
++bool8 CtrOverworld_FieldShown(void)
++{
++    return gMain.callback2 == CB2_Overworld;
++}
++#endif
++
+ void CB1_Overworld(void)
+ {
+     if (gMain.callback2 == CB2_Overworld)
 diff --git a/src/party_menu.c b/src/party_menu.c
-index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ece82cfc30 100644
+index 7f3a881e6c56773aee03da475c9a1adc50530223..ba1d0670954d2d37b8748262073d2d12fafa273e 100644
 --- a/src/party_menu.c
 +++ b/src/party_menu.c
-@@ -2960,6 +2960,59 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
+@@ -58,6 +58,7 @@
+ #include "trade.h"
+ #include "union_room.h"
+ #include "constants/battle.h"
++#include "platform.h"
+ #include "constants/easy_chat.h"
+ #include "constants/field_effects.h"
+ #include "constants/item_effects.h"
+@@ -278,6 +279,10 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId);
+ static u8 GetPartyMenuActionsTypeInBattle(struct Pokemon *mon);
+ static u8 GetPartySlotEntryStatus(s8 slot);
+ static void Task_HandleSelectionMenuInput(u8 taskId);
++#ifdef PLATFORM_3DS
++static u8 CtrPartyMenu_Take(u8 phase);
++static const u8 *sCtrPartyPrompt;
++#endif
+ static void CB2_ShowPokemonSummaryScreen(void);
+ static void CB2_ReturnToPartyMenuFromSummaryScreen(void);
+ static void UpdatePartyToBattleOrder(void);
+@@ -1121,6 +1126,26 @@ void Task_HandleChooseMonInput(u8 taskId)
+     if (!gPaletteFade.active && MenuHelpers_ShouldWaitForLinkRecv() != TRUE)
+     {
+         s8 *slotPtr = GetCurrentPartySlotPtr();
++#ifdef PLATFORM_3DS
++        u8 pick = CtrPartyMenu_Take(CTR_PMENU_LIST);
++
++        // the bottom screen's choice: the cursor moved there, then A
++        if (pick <= SLOT_CANCEL && (pick >= PARTY_SIZE || GetMonData(&gPlayerParty[pick], MON_DATA_SPECIES) != SPECIES_NONE)
++         && (pick != SLOT_CONFIRM || sPartyMenuInternal->chooseMultiple))
++        {
++            if (pick != *slotPtr)
++            {
++                AnimatePartySlot(*slotPtr, 0);
++                *slotPtr = pick;
++                AnimatePartySlot(pick, 1);
++            }
++            if (pick == SLOT_CANCEL)
++                HandleChooseMonCancel(taskId, slotPtr);
++            else
++                HandleChooseMonSelection(taskId, slotPtr);
++            return;
++        }
++#endif
+ 
+         switch (PartyMenuButtonHandler(slotPtr))
+         {
+@@ -2504,6 +2529,9 @@ void DisplayPartyMenuStdMessage(u32 stringId)
+                 stringId = PARTY_MSG_CHOOSE_MON_OR_CANCEL;
+         }
+         DrawStdFrameWithCustomTileAndPalette(*windowPtr, FALSE, 0x58, 15);
++#ifdef PLATFORM_3DS
++        sCtrPartyPrompt = sActionStringTable[stringId];
++#endif
+         StringExpandPlaceholders(gStringVar4, sActionStringTable[stringId]);
+         AddTextPrinterParameterized(*windowPtr, FONT_NORMAL, gStringVar4, 0, 2, 0, 0);
+         ScheduleBgCopyTilemapToVram(2);
+@@ -2960,6 +2988,59 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
      }
  }
  
@@ -1733,7 +4471,7 @@ index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ec
  static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
  {
      u8 i, j;
-@@ -2978,6 +3031,19 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
+@@ -2978,6 +3059,19 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
              }
          }
      }
@@ -1753,6 +4491,103 @@ index 7f3a881e6c56773aee03da475c9a1adc50530223..f647600176cb582ff95162bd050cf8ec
      if (GetMonData(&mons[1], MON_DATA_SPECIES) != SPECIES_NONE)
          AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_SWITCH);
      if (ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM)))
+@@ -3065,6 +3159,17 @@ static void Task_HandleSelectionMenuInput(u8 taskId)
+     {
+         s8 input;
+         s16 *data = gTasks[taskId].data;
++#ifdef PLATFORM_3DS
++        u8 pick = CtrPartyMenu_Take(CTR_PMENU_MENU);
++
++        if (pick < sPartyMenuInternal->numActions)
++        {
++            PlaySE(SE_SELECT);
++            PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[2]);
++            sCursorOptions[sPartyMenuInternal->actions[pick]].func(taskId);
++            return;
++        }
++#endif
+ 
+         if (sPartyMenuInternal->numActions <= 3)
+             input = Menu_ProcessInputNoWrapAround_other();
+@@ -5430,6 +5535,15 @@ void CB2_PartyMenuFromStartMenu(void)
+     InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_CHOOSE_MON, FALSE, PARTY_MSG_CHOOSE_MON, Task_HandleChooseMonInput, CB2_ReturnToFieldWithOpenMenu);
+ }
+ 
++#ifdef PLATFORM_3DS
++// The bottom screen's party: the menu, its cursor on the Pokémon picked there.
++void CtrPartyMenu_FromStartMenuAt(u8 slot)
++{
++    gPartyMenu.slotId = slot;
++    InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_CHOOSE_MON, TRUE, PARTY_MSG_CHOOSE_MON, Task_HandleChooseMonInput, CB2_ReturnToFieldWithOpenMenu);
++}
++#endif
++
+ // Giving an item by selecting Give from the bag menu
+ // As opposted to by selecting Give in the party menu, which is handled by CursorCB_Give
+ void CB2_ChooseMonToGiveItem(void)
+@@ -6340,3 +6454,62 @@ static void Task_PartyMenuWaitForFade(u8 taskId)
+         ScriptContext_Enable();
+     }
+ }
++
++#ifdef PLATFORM_3DS
++// The game's party menu on the touch screen (3ds_frlg_gameparty.inc). While
++// it waits for a Pokémon (CTR_PMENU_LIST) the bottom screen picks one (or
++// CONFIRM, CANCEL); while "Do what with this Pokémon?" waits
++// (CTR_PMENU_MENU) one of its entries; each is taken as if chosen by hand.
++// Anything else (messages, YES/NO, a move to pick) is CTR_PMENU_BUSY.
++static u8 sCtrPartyPick = 0xFF, sCtrPartyPickPhase;
++
++void CtrPartyMenu_Send(u8 phase, u8 pick)
++{
++    sCtrPartyPick = pick;
++    sCtrPartyPickPhase = phase;
++}
++
++static u8 CtrPartyMenu_Take(u8 phase)
++{
++    u8 pick = sCtrPartyPick;
++
++    if (pick == 0xFF || sCtrPartyPickPhase != phase)
++        return 0xFF;
++    sCtrPartyPick = 0xFF;
++    return pick;
++}
++
++bool8 CtrPartyMenu_Get(u8 *phase, bool8 *ready, u8 *cursor, u8 *flags, const u8 **prompt)
++{
++    if (sPartyMenuInternal == NULL || gMain.callback2 != CB2_UpdatePartyMenu)
++        return FALSE;
++    *cursor = *GetCurrentPartySlotPtr();
++    *flags = (sPartyMenuInternal->chooseMultiple ? CTR_PMENU_MULTI : 0)
++           | (gPartyMenu.action == PARTY_ACTION_SWITCH ? CTR_PMENU_SWITCHING : 0)
++           | (gPartyMenu.menuType == PARTY_MENU_TYPE_IN_BATTLE ? CTR_PMENU_BATTLE : 0);
++    *prompt = sCtrPartyPrompt;
++    *ready = !gPaletteFade.active && MenuHelpers_ShouldWaitForLinkRecv() != TRUE;
++    if (FindTaskIdByFunc(Task_HandleChooseMonInput) != TASK_NONE)
++        *phase = CTR_PMENU_LIST;
++    else if (FindTaskIdByFunc(Task_HandleSelectionMenuInput) != TASK_NONE)
++        *phase = CTR_PMENU_MENU;
++    else
++    {
++        *phase = CTR_PMENU_BUSY;
++        *ready = FALSE;
++    }
++    if (sCtrPartyPick != 0xFF && sCtrPartyPickPhase != *phase)
++        sCtrPartyPick = 0xFF;
++    return TRUE;
++}
++
++// "Do what with this Pokémon?": how many entries, and each one's name.
++u8 CtrPartyMenu_Actions(const u8 **names, u8 max)
++{
++    u8 i;
++
++    for (i = 0; i < sPartyMenuInternal->numActions && i < max; i++)
++        names[i] = sCursorOptions[sPartyMenuInternal->actions[i]].text;
++    return i;
++}
++#endif
 diff --git a/src/platform/bios.c b/src/platform/bios.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..33a1f871ff76026f185eddea1a38c46e6fbf7c12
@@ -6236,8 +9071,306 @@ index 0000000000000000000000000000000000000000..952b4169db3e26d1353ac98c7fdf6808
 +}
 +#endif
 \ No newline at end of file
+diff --git a/src/pokemon.c b/src/pokemon.c
+index 66a5c3d233e8b1b85fe5045aeb6667332cd61d4c..c6770796375640b6d4bb924322da344a30440a8f 100644
+--- a/src/pokemon.c
++++ b/src/pokemon.c
+@@ -2,6 +2,9 @@
+ 
+ #include "global.h"
+ #include "gflib.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ #include "random.h"
+ #include "text.h"
+ #include "data.h"
+@@ -5108,6 +5111,20 @@ u16 GetEvolutionTargetSpecies(struct Pokemon *mon, u8 type, u16 evolutionItem)
+                 if (gEvolutionTable[species][i].param <= beauty)
+                     targetSpecies = gEvolutionTable[species][i].targetSpecies;
+                 break;
++#ifdef PLATFORM_3DS
++            // Trade evolutions without a trade (OPTIONS, ASSIST): on reaching
++            // Lv. 40, an item one while holding the item. The item is given
++            // up once the evolution is done (evolution_scene.c).
++            case EVO_TRADE:
++                if (CtrOption_TradeEvos() && level >= 40)
++                    targetSpecies = gEvolutionTable[species][i].targetSpecies;
++                break;
++            case EVO_TRADE_ITEM:
++                if (CtrOption_TradeEvos() && level >= 40 && heldItem != ITEM_NONE
++                 && gEvolutionTable[species][i].param == heldItem)
++                    targetSpecies = gEvolutionTable[species][i].targetSpecies;
++                break;
++#endif
+             }
+         }
+         break;
+diff --git a/src/pokemon_storage_system_graphics.c b/src/pokemon_storage_system_graphics.c
+index 046f82d9c6178d9457ee2e63c8952310fc96b93a..22e195f4fb6ec1bd6d65b7e6370c1645e931431a 100644
+--- a/src/pokemon_storage_system_graphics.c
++++ b/src/pokemon_storage_system_graphics.c
+@@ -336,7 +336,11 @@ static void InitBoxMonSprites(u8 boxId)
+     {
+         for (boxPosition = 0; boxPosition < IN_BOX_COUNT; boxPosition++)
+         {
+-            if (GetBoxMonDataAt(boxId, boxPosition, MON_DATA_HELD_ITEM) == 0)
++            if (GetBoxMonDataAt(boxId, boxPosition, MON_DATA_HELD_ITEM) == 0
++#ifdef UBFIX
++             && gStorage->boxMonsSprites[boxPosition] != NULL // an empty slot has no icon
++#endif
++            )
+                 gStorage->boxMonsSprites[boxPosition]->oam.objMode = ST_OAM_OBJ_BLEND;
+         }
+     }
+@@ -929,6 +933,13 @@ bool8 ResetReleaseMonSpritePtr(void)
+ 
+ void SetMovingMonPriority(u8 priority)
+ {
++#ifdef PORTABLE
++    // Called as the cursor moves onto the party or the buttons whether a
++    // Pokémon is held or not: with none, the GBA wrote harmlessly through
++    // NULL (into the BIOS); the 3DS faults (a Luma3DS crash dump).
++    if (gStorage->movingMonSprite == NULL)
++        return;
++#endif
+     gStorage->movingMonSprite->oam.priority = priority;
+ }
+ 
+diff --git a/src/pokemon_storage_system_menu.c b/src/pokemon_storage_system_menu.c
+index 93678028e936f5401fc38277ad8bb34b1c63c6c7..f26f706105e2293bd1b8c35774aca272324634bb 100644
+--- a/src/pokemon_storage_system_menu.c
++++ b/src/pokemon_storage_system_menu.c
+@@ -7,6 +7,7 @@
+ #include "menu.h"
+ #include "new_menu_helpers.h"
+ #include "overworld.h"
++#include "platform.h"
+ #include "pokemon_storage_system_internal.h"
+ #include "script.h"
+ #include "strings.h"
+@@ -230,6 +231,9 @@ enum {
+     STATE_HANDLE_INPUT,
+     STATE_ERROR_MSG,
+     STATE_ENTER_PC,
++#ifdef PLATFORM_3DS
++    STATE_CTR_TOUCH_BOXES,
++#endif
+ };
+ 
+ #define tState          data[0]
+@@ -287,6 +291,18 @@ static void Task_PCMainMenu(u8 taskId)
+             DestroyTask(taskId);
+             break;
+         default:
++#ifdef PLATFORM_3DS
++            // The Pokémon's options open the touch boxes on the bottom screen
++            // (3ds_frlg_box.inc), the menu waiting under them; MOVE ITEMS is
++            // the game's own.
++            if (task->tInput != OPTION_MOVE_ITEMS)
++            {
++                PlaySE(SE_SELECT);
++                CtrBox_OpenFromPc(task->tInput);
++                task->tState = STATE_CTR_TOUCH_BOXES;
++                break;
++            }
++#endif
+             if (task->tInput == OPTION_WITHDRAW && CountPartyMons() == PARTY_SIZE)
+             {
+                 // Can't withdraw
+@@ -340,6 +356,21 @@ static void Task_PCMainMenu(u8 taskId)
+             task->tState = STATE_HANDLE_INPUT;
+         }
+         break;
++#ifdef PLATFORM_3DS
++    case STATE_CTR_TOUCH_BOXES:
++        // Closed: back to the menu; GAME PC: the game's own boxes.
++        switch (CtrBox_PcState())
++        {
++        case CTR_BOX_PC_CLOSED:
++            task->tState = STATE_HANDLE_INPUT;
++            break;
++        case CTR_BOX_PC_GAME:
++            FadeScreen(FADE_TO_BLACK, 0);
++            task->tState = STATE_ENTER_PC;
++            break;
++        }
++        break;
++#endif
+     case STATE_ENTER_PC:
+         if (!gPaletteFade.active)
+         {
+@@ -393,9 +424,29 @@ static void CreatePCMainMenu(u8 whichMenu, s16 *windowIdPtr)
+     *windowIdPtr = windowId;
+ }
+ 
++#ifdef PLATFORM_3DS
++// Opened from the bottom screen's party (start_menu.c): back to the field,
++// not to Bill's PC.
++static EWRAM_DATA bool8 sCtrFromField = FALSE;
++
++void CtrPokeStorage_OpenFromField(void)
++{
++    sCtrFromField = TRUE;
++    EnterPokeStorage(OPTION_MOVE_MONS);
++}
++#endif
++
+ void CB2_ExitPokeStorage(void)
+ {
+     sPreviousBoxOption = GetCurrentBoxOption();
++#ifdef PLATFORM_3DS
++    if (sCtrFromField)
++    {
++        sCtrFromField = FALSE;
++        SetMainCallback2(CB2_ReturnToFieldWithOpenMenu);
++        return;
++    }
++#endif
+     gFieldCallback = FieldTask_ReturnToPcMenu;
+     SetMainCallback2(CB2_ReturnToField);
+ }
+diff --git a/src/pokemon_storage_system_tasks.c b/src/pokemon_storage_system_tasks.c
+index fdc5250c347a304547f613b5ed8685157341345a..3501a922ca8023284d23ec2f7b05cdfbb6ba209d 100644
+--- a/src/pokemon_storage_system_tasks.c
++++ b/src/pokemon_storage_system_tasks.c
+@@ -395,12 +395,25 @@ static void VBlankCB_PokeStorage(void)
+     ProcessSpriteCopyRequests();
+     UnkUtil_Run();
+     TransferPlttBuffer();
++#ifdef PORTABLE
++    // Still the VBlank callback for a frame after gStorage is freed.
++    if (gStorage == NULL)
++        return;
++#endif
+     SetGpuReg(REG_OFFSET_BG2HOFS, gStorage->bg2_X);
+ }
+ 
+ static void CB2_PokeStorage(void)
+ {
+     RunTasks();
++#ifdef PORTABLE
++    // Leaving the boxes (Task_ChangeScreen) frees gStorage and sets it to
++    // NULL, but the rest of this frame used to run: the sprite callbacks and
++    // the scrolling read through NULL, harmless on the GBA, a data abort on
++    // the 3DS. The next frame belongs to the new callback anyway.
++    if (gStorage == NULL)
++        return;
++#endif
+     DoScheduledBgTilemapCopiesToVram();
+     ScrollBackground();
+     UpdateCloseBoxButtonFlash();
+diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
+index b3e3c7763d3e1c9cf2185cd7344fdf49ba78ae85..18d58943c5bfc7b99feb7e37e895656f1f1fb91f 100644
+--- a/src/pokemon_summary_screen.c
++++ b/src/pokemon_summary_screen.c
+@@ -3123,6 +3123,12 @@ static void VBlankCB_PokemonSummaryScreen(void)
+     ProcessSpriteCopyRequests();
+     TransferPlttBuffer();
+ 
++#ifdef PORTABLE
++    // Freed on the way out, a frame before the next screen sets its own
++    // VBlank callback.
++    if (sMonSummaryScreen == NULL)
++        return;
++#endif
+     if (sMonSummaryScreen->flippingPages == FALSE)
+         return;
+ 
+@@ -3775,6 +3781,65 @@ static u8 PokeSum_CanForgetSelectedMove(void)
+     return TRUE;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The touch move-learning screen (3ds_frlg_learn.inc) over this one while a
++// move is to be forgotten: who, the move to learn (0 for the Move Deleter),
++// and whether the screen takes a choice now.
++bool8 CtrLearn_Get(struct Pokemon **mon, u16 *newMove, bool8 *forgetOnly, bool8 *ready)
++{
++    if (sMonSummaryScreen == NULL
++        || (gMain.callback2 != CB2_RunPokemonSummaryScreen && gMain.callback2 != CB2_SetUpPSS)
++        || (sMonSummaryScreen->mode != PSS_MODE_SELECT_MOVE && sMonSummaryScreen->mode != PSS_MODE_FORGET_MOVE))
++        return FALSE;
++    *mon = &sMonSummaryScreen->currentMon;
++    *forgetOnly = sMonSummaryScreen->mode == PSS_MODE_FORGET_MOVE;
++    *newMove = *forgetOnly ? MOVE_NONE : sMonSummaryScreen->moveIds[4];
++    *ready = gMain.callback2 == CB2_RunPokemonSummaryScreen && !gPaletteFade.active
++          && gTasks[sMonSummaryScreen->inputHandlerTaskId].func == Task_InputHandler_SelectOrForgetMove
++          && sMonSummaryScreen->selectMoveInputHandlerState == 2;
++    return TRUE;
++}
++#endif
++
++#ifdef PLATFORM_3DS
++// The touch summary (3ds_frlg_summary.inc): the Pokémon shown, the page,
++// which of the list it is, the move cursor on the moves' details, and
++// whether the screen takes a key now. The touch screen works it by pressing
++// the game's own keys, so this only reports.
++bool8 CtrSummary_Get(struct Pokemon **mon, u8 *page, u8 *index, u8 *count, bool8 *party,
++                     u8 *moveCursor, bool8 *swapping, bool8 *ready)
++{
++    TaskFunc func;
++
++    if (sMonSummaryScreen == NULL || gMain.callback2 != CB2_RunPokemonSummaryScreen
++        || sMonSummaryScreen->mode == PSS_MODE_SELECT_MOVE || sMonSummaryScreen->mode == PSS_MODE_FORGET_MOVE)
++        return FALSE;
++    func = gTasks[sMonSummaryScreen->inputHandlerTaskId].func;
++    if (!gTasks[sMonSummaryScreen->inputHandlerTaskId].isActive
++        || (func != Task_InputHandler_Info && func != Task_HandleInput_SelectMove
++            && func != Task_FlipPages_FromInfo && func != Task_BackOutOfSelectMove))
++        return FALSE;
++    *mon = &sMonSummaryScreen->currentMon;
++    *page = sMonSummaryScreen->curPageIndex;
++    *index = sLastViewedMonIndex;
++    *count = sMonSummaryScreen->lastIndex + 1;
++    *party = !sMonSummaryScreen->isBoxMon && sMonSummaryScreen->mode == PSS_MODE_NORMAL;
++    *moveCursor = sMoveSelectionCursorPos;
++    *swapping = sMonSummaryScreen->isSwappingMoves;
++    if (gPaletteFade.active)
++        *ready = FALSE;
++    else if (func == Task_InputHandler_Info)
++        *ready = sMonSummaryScreen->state3270 == PSS_STATE3270_HANDLEINPUT
++              && !FuncIsActiveTask(Task_PokeSum_FlipPages)
++              && !FuncIsActiveTask(Task_PokeSum_SwitchDisplayedPokemon);
++    else if (func == Task_HandleInput_SelectMove)
++        *ready = sMonSummaryScreen->selectMoveInputHandlerState == 0;
++    else
++        *ready = FALSE;
++    return TRUE;
++}
++#endif
++
+ static void Task_InputHandler_SelectOrForgetMove(u8 taskId)
+ {
+     u8 i;
+@@ -3793,6 +3858,25 @@ static void Task_InputHandler_SelectOrForgetMove(u8 taskId)
+         }
+         break;
+     case 2:
++#ifdef PLATFORM_3DS
++        // A move chosen on the touch screen: as if picked here with A (4:
++        // keep them all). An HM it won't take is refused there already.
++        {
++            u8 pick = CtrLearn_TakePick();
++
++            if (pick <= 4)
++            {
++                sMoveSelectionCursorPos = pick;
++                if (pick == 4 || PokeSum_CanForgetSelectedMove() == TRUE)
++                {
++                    sMoveSwapCursorPos = pick;
++                    gSpecialVar_0x8005 = sMoveSwapCursorPos;
++                    sMonSummaryScreen->selectMoveInputHandlerState = 6;
++                }
++                break;
++            }
++        }
++#endif
+         if (JOY_NEW(DPAD_UP))
+         {
+             if (sMoveSelectionCursorPos > 0)
 diff --git a/src/region_map.c b/src/region_map.c
-index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e498b876c3d 100644
+index d65f99fefa2c3a4bff11a69e674894bfd9a51374..393572d06f7f207621dc29598761b544f5d5fb03 100644
 --- a/src/region_map.c
 +++ b/src/region_map.c
 @@ -2922,6 +2922,12 @@ static u16 GetMapCursorY(void)
@@ -6328,7 +9461,7 @@ index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e49
      }
  }
  
-@@ -4034,3 +4062,57 @@ static void SetFlyWarpDestination(u16 mapsec)
+@@ -4034,3 +4062,99 @@ static void SetFlyWarpDestination(u16 mapsec)
      }
      ReturnToFieldFromFlyMapSelect();
  }
@@ -6369,6 +9502,48 @@ index d65f99fefa2c3a4bff11a69e674894bfd9a51374..ca6caad743bb5be906d764def12c2e49
 +    sRegionMap = savedMap;
 +    sMapCursor = savedCursor;
 +    return region;
++}
++
++// The bottom screen's interactive map: how many regions the player's map
++// shows (1, 2 or 4, as its switch menu), and for each of a region's cells
++// the place there and the cave or building on it, with their types
++// (MAPSECTYPE_*: visited or not, a route), hidden ones as MAPSEC_NONE.
++u8 CtrRegionMap_Regions(void)
++{
++    if (FlagGet(FLAG_SYS_SEVII_MAP_4567))
++        return 4;
++    if (FlagGet(FLAG_SYS_SEVII_MAP_123))
++        return 2;
++    return 1;
++}
++
++void CtrRegionMap_Cells(u8 region, u8 *map, u8 *dungeon, u8 *mapType, u8 *dungeonType)
++{
++    struct RegionMap *savedMap = sRegionMap;
++    s16 x, y;
++
++    sCtrRegionMap.selectedRegion = region;
++    sCtrRegionMap.permissions[MAPPERM_HAS_FLY_DESTINATIONS] = TRUE;
++    sRegionMap = &sCtrRegionMap;
++    for (y = 0; y < MAP_HEIGHT; y++)
++    {
++        for (x = 0; x < MAP_WIDTH; x++)
++        {
++            u8 m = GetSelectedMapSection(region, LAYER_MAP, y, x);
++            u8 d = GetSelectedMapSection(region, LAYER_DUNGEON, y, x);
++            int i = y * MAP_WIDTH + x;
++
++            if ((m == MAPSEC_NAVEL_ROCK || m == MAPSEC_BIRTH_ISLAND) && !FlagGet(FLAG_WORLD_MAP_NAVEL_ROCK_EXTERIOR))
++                m = MAPSEC_NONE;
++            if (d == MAPSEC_CERULEAN_CAVE && !FlagGet(FLAG_SYS_CAN_LINK_WITH_RS))
++                d = MAPSEC_NONE;
++            map[i] = m;
++            dungeon[i] = d;
++            mapType[i] = GetMapsecType(m);
++            dungeonType[i] = GetDungeonMapsecType(d);
++        }
++    }
++    sRegionMap = savedMap;
 +}
 +
 +// The LZ77 art: the tiles, the region's 30x20 tilemap, the palette (its
@@ -6420,11 +9595,184 @@ index 97b695ee2f6fca80a3b78f52f6a444f696fe5814..1e5bd10e52c32cc6e28ea2f6d85efe2a
      return FALSE;
  }
  
+diff --git a/src/shop.c b/src/shop.c
+index 3d6b1cde422435be57497efb98479da067db38fa..4b108a55ec7ff307f5754bcbd11bef74f65f7941 100644
+--- a/src/shop.c
++++ b/src/shop.c
+@@ -1143,3 +1143,36 @@ void CreateDecorationShop2Menu(const u16 *itemsForSale)
+     SetShopMenuCallback(ScriptContext_Enable);
+ }
+ 
++#ifdef PLATFORM_3DS
++#include "platform.h"
++// The touch buy list (3ds_frlg_itemlist.inc): what is sold, and whether the
++// list waits for a pick or the game asks something (how many, YES/NO).
++bool8 CtrShop_GetList(struct CtrItemList *l)
++{
++    u8 taskId;
++    u16 i;
++
++    if (gMain.callback2 != CB2_BuyMenu || sShopMenuListMenu == NULL)
++        return FALSE;
++    l->kind = CTR_ITEMLIST_SHOP;
++    l->canClose = TRUE;
++    l->menuCount = 0;
++    l->count = sShopData.itemCount < CTR_ITEMLIST_MAX ? sShopData.itemCount : CTR_ITEMLIST_MAX;
++    for (i = 0; i < l->count; i++)
++        l->items[i] = sShopData.itemList[i];
++    taskId = FindTaskIdByFunc(Task_BuyMenu);
++    if (taskId != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_LIST;
++        l->listTask = gTasks[taskId].tListTaskId;
++        l->ready = !gPaletteFade.active;
++    }
++    else
++    {
++        l->phase = CTR_ITEMLIST_BUSY;
++        l->listTask = 0xFF;
++        l->ready = FALSE;
++    }
++    return TRUE;
++}
++#endif
+diff --git a/src/sprite.c b/src/sprite.c
+index d0198d53004775c8664dcccf57833e178833776e..bb4114111d1208c6000970120e26292dd31cf635 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -1,4 +1,12 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "battle_interface.h"
++// 3ds_video.c: each OAM entry's whole y, which its 8 bits cannot hold on
++// the 3DS's 240-line wide field (a sprite 40 lines below the GBA screen and
++// one 216 above it are the same entry otherwise).
++void CtrVideo_ClearOamAnchors(void);
++void CtrVideo_SetOamAnchor(unsigned first, unsigned end, int y);
++#endif
+ #include "gflib.h"
+ 
+ #define MAX_SPRITE_COPY_REQUESTS 64
+@@ -419,6 +427,11 @@ void SortSprites(void)
+             // Although this doesn't result in a bug in the ROM,
+             // the behavior is undefined.
+             j--;
++#ifdef UBFIX
++            // j reaching 0 would read gSpriteOrder[-1] below.
++            if (j == 0)
++                break;
++#endif
+ 
+             sprite1 = &gSprites[gSpriteOrder[j - 1]];
+             sprite2 = &gSprites[gSpriteOrder[j]];
+@@ -476,17 +489,43 @@ void AddSpritesToOamBuffer(void)
+     int i = 0;
+     u8 oamIndex = 0;
+ 
++#ifdef PLATFORM_3DS
++    CtrVideo_ClearOamAnchors();
++#endif
+     while (i < MAX_SPRITES)
+     {
+         struct Sprite *sprite = &gSprites[gSpriteOrder[i]];
++#ifdef PLATFORM_3DS
++        // The 3DS shows the healthboxes' contents in bands of its own.
++        if (gCtrHideHealthboxes && sprite->inUse && CtrBattle_IsHealthboxSprite(sprite))
++        {
++            i++;
++            continue;
++        }
++        if (sprite->inUse && !sprite->invisible)
++        {
++            u8 first = oamIndex;
++            bool8 full = AddSpriteToOamBuffer(sprite, &oamIndex);
++
++            CtrVideo_SetOamAnchor(first, oamIndex, sprite->y + sprite->y2 + sprite->centerToCornerVecY
++                                  + (sprite->coordOffsetEnabled ? gSpriteCoordOffsetY : 0));
++            if (full)
++                return;
++        }
++#else
+         if (sprite->inUse && !sprite->invisible && AddSpriteToOamBuffer(sprite, &oamIndex))
+             return;
++#endif
+         i++;
+     }
+ 
+     while (oamIndex < gOamLimit)
+     {
+         gMain.oamBuffer[oamIndex] = gDummyOamData;
++#ifdef PLATFORM_3DS
++        // Hidden outright: the 3DS's wide field shows (304, 160).
++        gMain.oamBuffer[oamIndex].affineMode = ST_OAM_AFFINE_ERASE;
++#endif
+         oamIndex++;
+     }
+ }
+@@ -630,6 +669,9 @@ void ResetOamRange(u8 a, u8 b)
+     {
+         struct OamData *oamBuffer = gMain.oamBuffer;
+         oamBuffer[i] = *(struct OamData *)&gDummyOamData;
++#ifdef PLATFORM_3DS
++        oamBuffer[i].affineMode = ST_OAM_AFFINE_ERASE;
++#endif
+     }
+ }
+ 
+@@ -868,12 +910,22 @@ void ResetAllSprites(void)
+ 
+ void FreeSpriteTiles(struct Sprite *sprite)
+ {
++// UB: template pointer may point to freed temporary storage
++#ifdef UBFIX
++    if (!sprite || !sprite->template)
++        return;
++#endif
+     if (sprite->template->tileTag != TAG_NONE)
+         FreeSpriteTilesByTag(sprite->template->tileTag);
+ }
+ 
+ void FreeSpritePalette(struct Sprite *sprite)
+ {
++// UB: template pointer may point to freed temporary storage
++#ifdef UBFIX
++    if (!sprite || !sprite->template)
++        return;
++#endif
+     FreeSpritePaletteByTag(sprite->template->paletteTag);
+ }
+ 
+@@ -888,6 +940,12 @@ void FreeSpriteOamMatrix(struct Sprite *sprite)
+ 
+ void DestroySpriteAndFreeResources(struct Sprite *sprite)
+ {
++#ifdef PORTABLE
++    // The summary screen destroys its markings sprite before it has made
++    // one: on the GBA the NULL reads hit the BIOS and do nothing.
++    if (sprite == NULL)
++        return;
++#endif
+     FreeSpriteTiles(sprite);
+     FreeSpritePalette(sprite);
+     FreeSpriteOamMatrix(sprite);
 diff --git a/src/start_menu.c b/src/start_menu.c
-index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f3ad50e06 100644
+index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..fbbca1c060dbbb0ddcdce534b191d2c06c591b6a 100644
 --- a/src/start_menu.c
 +++ b/src/start_menu.c
-@@ -192,6 +192,12 @@ static void SetHasPokedexAndPokemon(void)
+@@ -37,6 +37,12 @@
+ #include "constants/songs.h"
+ #include "constants/field_weather.h"
+ #include "sloopsvc.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
++#ifdef PLATFORM_3DS
++#include "pokemon_summary_screen.h"
++#endif
+ 
+ enum StartMenuOption
+ {
+@@ -192,6 +198,23 @@ static void SetHasPokedexAndPokemon(void)
      FlagSet(FLAG_SYS_POKEMON_GET);
  }
  
@@ -6432,12 +9780,23 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +// Opened from the bottom screen's buttons rather than the menu: going back
 +// returns to the field instead of to the menu.
 +static EWRAM_DATA bool8 sCtrDirect = FALSE;
++// The direct entry opened last, and the one that has just come back to the
++// field (CtrStartMenu_TakeReturned), 0xFF for none.
++static u8 sCtrOpened = 0xFF, sCtrReturned = 0xFF;
++
++u8 CtrStartMenu_TakeReturned(void)
++{
++    u8 action = sCtrReturned;
++
++    sCtrReturned = 0xFF;
++    return action;
++}
 +#endif
 +
  static void SetUpStartMenu(void)
  {
      sNumStartMenuItems = 0;
-@@ -368,11 +374,38 @@ static bool8 FieldCB2_DrawStartMenu(void)
+@@ -368,11 +391,39 @@ static bool8 FieldCB2_DrawStartMenu(void)
      return TRUE;
  }
  
@@ -6470,13 +9829,14 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +    if (sCtrDirect)
 +    {
 +        sCtrDirect = FALSE;
++        sCtrReturned = sCtrOpened;
 +        gFieldCallback2 = FieldCB2_CtrReturnToField;
 +    }
 +#endif
  }
  
  void Task_StartMenuHandleInput(u8 taskId)
-@@ -393,6 +426,50 @@ void Task_StartMenuHandleInput(u8 taskId)
+@@ -393,6 +444,160 @@ void Task_StartMenuHandleInput(u8 taskId)
      }
  }
  
@@ -6496,12 +9856,122 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +    return FALSE;
 +}
 +
++// The bottom screen's party: one of its Pokémon's summary, or the party
++// menu with the cursor on it (CTR_START_SUMMARY / CTR_START_PARTY | slot).
++static u8 sCtrSlot;
++
++static bool8 CtrStartMenu_SummaryCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        ShowPokemonSummaryScreen(gPlayerParty, sCtrSlot, gPlayerPartyCount - 1, CB2_ReturnToFieldWithOpenMenu, PSS_MODE_NORMAL);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static bool8 CtrStartMenu_PartyCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        CtrPartyMenu_FromStartMenuAt(sCtrSlot);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++// The bottom screen's party extras: the PC's boxes (CTR_START_BOXES) and
++// the move relearner for a party slot (CTR_START_RELEARN | slot), both
++// returning to the field as the summary does.
++static bool8 CtrStartMenu_BoxesCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        CtrPokeStorage_OpenFromField();
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static bool8 CtrStartMenu_RelearnCallback(void)
++{
++    if (!gPaletteFade.active)
++    {
++        PlayRainStoppingSoundEffect();
++        DestroySafariZoneStatsWindow();
++        CleanupOverworldWindowsAndTilemaps();
++        CtrMoveRelearner_OpenFromField(sCtrSlot);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++// The ASSIST tab's SUSPEND (CTR_START_SUSPEND): the game saved as the
++// START menu's SAVE does, then the port quits; the next start comes straight
++// back (intro.c, main_menu.c).
++static bool8 CtrStartMenu_Suspend(void)
++{
++    if (gDifferentSaveFile || !CtrStartMenu_Has(STARTMENU_SAVE))
++        return FALSE;
++    SaveQuestLogData();
++    IncrementGameStat(GAME_STAT_SAVED_GAME);
++    TrySavingData(SAVE_NORMAL);
++    if (gSaveAttemptStatus != SAVE_STATUS_OK)
++        return FALSE;
++    PlaySE(SE_SAVE);
++    CtrSuspend_Quit();
++    return TRUE;
++}
++
 +// Runs a START menu entry as if chosen from the menu, without showing it.
 +// Called where the field would open the menu (field_control_avatar.c).
 +bool8 CtrStartMenu_Open(u8 action)
 +{
 +    u8 i, taskId;
++    bool8 (*func)(void) = NULL;
 +
++    sCtrOpened = action;
++    if (action == 0x70)
++        return CtrStartMenu_Suspend();
++    if (action >= 0x40 && action < 0x48) // an item shortcut (3ds_frlg_shortcuts.inc): as SELECT
++        return CtrField_UseItem(CtrShortcut_Item(action & 7));
++    if (action == 0x30) // the bottom screen's bag: the item picked there, and what to do with it
++    {
++        u8 pocket, what;
++        u16 index;
++
++        if (!CtrStartMenu_Has(STARTMENU_BAG) || !CtrBag_TakePending(&pocket, &index, &what))
++            return FALSE;
++        CtrBagMenu_Prepare(pocket, index, what);
++        action = STARTMENU_BAG;
++    }
++    else if (action == 0x50 || (action >= 0x60 && action < 0x60 + PARTY_SIZE))
++    {
++        sCtrSlot = action & 0x0F;
++        if (action != 0x50 && (sCtrSlot >= gPlayerPartyCount
++                               || GetMonData(&gPlayerParty[sCtrSlot], MON_DATA_IS_EGG)
++                               || GetNumberOfRelearnableMoves(&gPlayerParty[sCtrSlot]) == 0))
++            return FALSE;
++        func = action == 0x50 ? CtrStartMenu_BoxesCallback : CtrStartMenu_RelearnCallback;
++        action = STARTMENU_POKEMON;
++    }
++    else if (action >= 0x10 && action < 0x30)
++    {
++        sCtrSlot = action & 0x0F;
++        if (sCtrSlot >= gPlayerPartyCount)
++            return FALSE;
++        func = (action & 0xF0) == 0x10 ? CtrStartMenu_SummaryCallback : CtrStartMenu_PartyCallback;
++        action = STARTMENU_POKEMON;
++    }
 +    if (action >= MAX_STARTMENU_ITEMS || !CtrStartMenu_Has(action))
 +        return FALSE;
 +    for (i = 0; sStartMenuOrder[i] != action; i++)
@@ -6516,7 +9986,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
 +    LockPlayerFieldControls();
 +    PlaySE(SE_SELECT);
 +    sCtrDirect = TRUE;
-+    sStartMenuCallback = sStartMenuActionTable[action].func.u8_void;
++    sStartMenuCallback = func != NULL ? func : sStartMenuActionTable[action].func.u8_void;
 +    StartMenu_FadeScreenIfLeavingOverworld();
 +    taskId = CreateTask(Task_StartMenuHandleInput, 80);
 +    gTasks[taskId].data[0] = 1; // the callback is set: skip setting the menu's input one
@@ -6527,7 +9997,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
  void ShowStartMenu(void)
  {
      if (!IsUpdateLinkStateCBActive())
-@@ -401,6 +478,9 @@ void ShowStartMenu(void)
+@@ -401,6 +606,9 @@ void ShowStartMenu(void)
          HandleEnforcedLookDirectionOnPlayerStopMoving();
          StopPlayerAvatar();
      }
@@ -6537,7 +10007,7 @@ index 88cc377cea556d3663aa5ea5f5bd4537cb29ea72..ff9c45aab13fa8a68e33abeb9f2cf96f
      OpenStartMenuWithFollowupFunc(Task_StartMenuHandleInput);
      LockPlayerFieldControls();
  }
-@@ -587,6 +667,17 @@ static bool8 StartCB_Save2(void)
+@@ -587,6 +795,17 @@ static bool8 StartCB_Save2(void)
          RestoreHelpContext();
          return TRUE;
      case SAVECB_RETURN_CANCEL:
@@ -6851,6 +10321,131 @@ index f3eef07ce6dea8269980a5ecfdd6902c1c9c13d2..368c9af5a1927d9268ea53c385863fa7
  static s32 GetGlyphWidth_Small(u16 glyphId, bool32 isJapanese)
  {
      if (isJapanese == TRUE)
+diff --git a/src/text_printer.c b/src/text_printer.c
+index e425ccb181b52d1f0827785e76c1793c2b2d693d..1b32bd8ec5f70aee81a011ffa111e334b2fe6bd6 100644
+--- a/src/text_printer.c
++++ b/src/text_printer.c
+@@ -1,6 +1,9 @@
+ #include "global.h"
+ #include "window.h"
+ #include "text.h"
++#ifdef PLATFORM_3DS
++#include "platform.h"
++#endif
+ 
+ static EWRAM_DATA struct TextPrinter sTempTextPrinter = {0};
+ static EWRAM_DATA struct TextPrinter sTextPrinters[NUM_TEXT_PRINTERS] = {0};
+@@ -112,6 +115,41 @@ bool16 AddTextPrinter(struct TextPrinterTemplate *textSubPrinter, u8 speed, void
+     return TRUE;
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * Skipping text on the 3DS: A or B while a page prints (where the game lets
++ * them speed it up), or a tap on the touch screen's message box, prints the
++ * rest of the page at once. The printer stops where it would wait for the
++ * player or finish, so the page still waits for A as usual.
++ */
++static bool8 sCtrSkipPage[NUM_TEXT_PRINTERS];
++
++void CtrText_SkipPage(u8 id)
++{
++    if (id < NUM_TEXT_PRINTERS)
++        sCtrSkipPage[id] = TRUE;
++}
++
++bool8 CtrText_IsPrinting(u8 id)
++{
++    return id < NUM_TEXT_PRINTERS && sTextPrinters[id].active
++        && sTextPrinters[id].state == RENDER_STATE_HANDLE_CHAR;
++}
++
++static u16 CtrText_RunToPageEnd(struct TextPrinter *printer, u16 renderCmd)
++{
++    int guard = 4096;
++
++    while (renderCmd != RENDER_FINISH && printer->state == RENDER_STATE_HANDLE_CHAR && --guard > 0)
++    {
++        printer->delayCounter = 0;
++        renderCmd = RenderFont(printer);
++    }
++    CopyWindowToVram(printer->printerTemplate.windowId, COPYWIN_GFX);
++    return renderCmd;
++}
++#endif
++
+ void RunTextPrinters(void)
+ {
+     int i;
+@@ -120,7 +158,20 @@ void RunTextPrinters(void)
+     {
+         if (sTextPrinters[i].active)
+         {
++#ifdef PLATFORM_3DS
++            /* Only a page already printing: A on a finished page turns it. */
++            bool8 skip = sTextPrinters[i].state == RENDER_STATE_HANDLE_CHAR
++                && (sCtrSkipPage[i] || (gTextFlags.canABSpeedUpPrint && JOY_NEW(A_BUTTON | B_BUTTON))
++                    || CtrOption_InstantText()); /* INSTANT TEXT (OPTIONS, ASSIST) */
++            u16 renderCmd;
++
++            sCtrSkipPage[i] = FALSE;
++            renderCmd = RenderFont(&sTextPrinters[i]);
++            if (skip)
++                renderCmd = CtrText_RunToPageEnd(&sTextPrinters[i], renderCmd);
++#else
+             u16 renderCmd = RenderFont(&sTextPrinters[i]);
++#endif
+             switch (renderCmd)
+             {
+             case RENDER_PRINT:
+diff --git a/src/tm_case.c b/src/tm_case.c
+index 8975761a51626fe62533fab389ca4ed704f74434..011086b439ace1382edd5faa311e263df44a7526 100644
+--- a/src/tm_case.c
++++ b/src/tm_case.c
+@@ -1735,3 +1735,43 @@ static void LoadDiscTypePalettes(void)
+     spritePalette.tag = TAG_DISC;
+     LoadSpritePalette(&spritePalette);
+ }
++
++#ifdef PLATFORM_3DS
++#include "platform.h"
++// The touch TM Case (3ds_frlg_itemlist.inc): the TMs and HMs, and whether
++// the list or the TM's menu waits, or the game asks something else.
++bool8 CtrTmCase_GetList(struct CtrItemList *l)
++{
++    u8 taskId;
++    u16 i;
++
++    if (gMain.callback2 != CB2_Idle || sTMCaseDynamicResources == NULL
++     || sTMCaseStaticResources.menuType == TMCASE_POKEDUDE)
++        return FALSE;
++    l->kind = CTR_ITEMLIST_TMCASE;
++    l->canClose = TRUE;
++    l->menuCount = 0;
++    l->listTask = 0xFF;
++    l->ready = FALSE;
++    l->count = sTMCaseDynamicResources->numTMs < CTR_ITEMLIST_MAX ? sTMCaseDynamicResources->numTMs : CTR_ITEMLIST_MAX;
++    for (i = 0; i < l->count; i++)
++        l->items[i] = gBagPockets[POCKET_TM_CASE - 1].itemSlots[i].itemId;
++    if ((taskId = FindTaskIdByFunc(Task_HandleListInput)) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_LIST;
++        l->listTask = gTasks[taskId].tListTaskId;
++        l->ready = !gPaletteFade.active && IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else if (FindTaskIdByFunc(Task_ContextMenu_HandleInput) != TASK_NONE)
++    {
++        l->phase = CTR_ITEMLIST_MENU;
++        for (i = 0; i < sTMCaseDynamicResources->numMenuActions && i < CTR_ITEMLIST_MENU_MAX; i++)
++            l->menu[i] = sMenuActions[sTMCaseDynamicResources->menuActionIndices[i]].text;
++        l->menuCount = i;
++        l->ready = IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else
++        l->phase = CTR_ITEMLIST_BUSY;
++    return TRUE;
++}
++#endif
 diff --git a/src/trainer_card.c b/src/trainer_card.c
 index ab959d6c45b89fed49fa1db3fb970e0d40044c30..c23295f26bbc0e9dcb61ac30a805eb8437fee45a 100644
 --- a/src/trainer_card.c
@@ -6868,3 +10463,36 @@ index ab959d6c45b89fed49fa1db3fb970e0d40044c30..c23295f26bbc0e9dcb61ac30a805eb84
      FREE_AND_SET_NULL(sTrainerCardDataPtr);
      DestroyTask(taskId);
  }
+diff --git a/src/union_room.c b/src/union_room.c
+index 91bd92c99a908b0fae562a92b0bec2d8eb7f9a78..3c8314c25d946df9a9ae39dd0c783caaa4fafc0c 100644
+--- a/src/union_room.c
++++ b/src/union_room.c
+@@ -3517,8 +3517,11 @@ void InitUnionRoom(void)
+     struct WirelessLink_URoom * data;
+ 
+     sUnionRoomPlayerName[0] = EOS;
+-#if REVISION >= 0xA
++#if REVISION >= 0xA || defined(PORTABLE)
+     // The rest of this function is stubbed out, as if QL_IS_PLAYBACK_STATE is always true.
++    // PORTABLE: every Pokémon Center's 1F calls this (CableClub_OnResume) to
++    // look for wireless players; with no adapter, the link manager read the
++    // adapter's NULL status and crashed. Revision 1 stubs it out as well.
+ #else
+     if (QL_IS_PLAYBACK_STATE)
+         return;
+diff --git a/src/wireless_communication_status_screen.c b/src/wireless_communication_status_screen.c
+index 28b0993bc583dcca51e8ca85c5b2972cd518b8e4..1f7d75e89612f5c44dbf0e61a589110355c77003 100644
+--- a/src/wireless_communication_status_screen.c
++++ b/src/wireless_communication_status_screen.c
+@@ -430,6 +430,11 @@ static u32 CountPlayersInGroupAndGetActivity(struct RfuPlayer * player, u32 * gr
+ 
+     for (i = 0; i < ARRAY_COUNT(sActivityGroupInfo); i++)
+     {
++#ifdef UBFIX
++        // GROUPTYPE_NONE is 0xFF, and shouldn't be used as an index into groupCounts.
++        if (group_type(i) == GROUPTYPE_NONE)
++            continue;
++#endif
+         if (activity == group_activity(i) && player->groupScheduledAnim == UNION_ROOM_SPAWN_IN)
+         {
+             if (group_players(i) == 0)

@@ -496,6 +496,14 @@ static bool sStageRequested, sStage;
 static bool sStageFadedRequested, sStageFaded;
 /* A stage magnified to fit the screen (CtrVideo_SetStageZoomed). */
 static bool sStageZoomedRequested, sStageZoomed;
+/* The rows of a zoomed stage shown (CtrVideo_SetStageBottom). */
+static int sStageBottom = 160;
+/* The battle info's bands over and under that stage (CtrVideo_SetStageBands). */
+#define INFO_TEX_W 512
+#define INFO_TEX_H 128
+static C3D_Tex sInfoTex;
+static bool sInfoFailed;
+static int sInfoH, sInfoW;
 static bool sCentred;
 static unsigned sCentredRequested, sCentredScreen;
 static bool sBattleRequested, sBattle;
@@ -1365,6 +1373,16 @@ static void ColourClear(C3D_RenderTarget *target, uint32_t color)
  * composed, that band's values in place of the registers (Reg).
  */
 static bool sTransitionRequested, sTransition;
+/*
+ * A stage shown 1:1 over the whole view (CtrVideo_SetStageWide): the game
+ * keeps its tilemaps filled past the GBA screen, so layers 1-3 are drawn
+ * across the view as they lie and layer 0 - the text boxes - stays the GBA
+ * picture. Sprites come back from the other side as on the 2D field.
+ */
+static bool sStageWideRequested, sStageWide;
+/* The Pokédex device on the top screen without a game screen of its own on
+ * the bottom one (FireRed's touch Pokédex): CtrVideo_SetDexTopAlone. */
+static bool sDexTopAlone;
 /* Composing the transition's own picture: GBA geometry (RenderTransition). */
 static bool sTransitionCompose;
 static const uint16_t (*sLineRegs)[CTR_LINE_REGS];
@@ -1376,6 +1394,16 @@ static unsigned Reg(unsigned offset)
         return 0;
     if (sRegLine && offset - CTR_LINE_REG_FIRST < CTR_LINE_REGS * 2)
         return sRegLine[(offset - CTR_LINE_REG_FIRST) / 2];
+    /*
+     * A wide stage is only asked for under no window or one that takes in
+     * the whole GBA screen (FireRed's field keeps window 0 on over it): read
+     * as no window, so the margins are not "outside" it. Where that window
+     * leaves out colour effects they are left out everywhere.
+     */
+    if (sStageWide && offset == 0)
+        return sMemory.regs[0] & ~0xe000u;
+    if (sStageWide && offset == 0x50 && (sMemory.regs[0] & 0x2000) && !(sMemory.regs[0x48 / 2] & 0x20))
+        return sMemory.regs[0x50 / 2] & ~0xc0u;
     return sMemory.regs[offset / 2];
 }
 static unsigned Min(unsigned a, unsigned b) { return a < b ? a : b; }
@@ -2463,7 +2491,7 @@ static void StageUnderlay(void)
     sUnderlaid = false;
     /* Under windows the margins may be the backdrop on purpose (the
      * letterbox, which flashes with it), so nothing is assumed there. */
-    if (!sStage || StageUnfaded() || (display & 128) || (display & 0x6000)) return;
+    if (!sStage || sStageWide || StageUnfaded() || (display & 128) || (display & 0x6000)) return;
     for (unsigned bg = 0; bg < 4; ++bg)
         if ((display & (0x100u << bg)) && !sScrolls[bg] && mode != 2 && !(mode == 1 && bg == 2))
             still = true;
@@ -2776,6 +2804,14 @@ static void DrawStageBg(unsigned bg)
     int top, bottom;
     bool wraps = sScrolls[bg];
 
+    if (sStageWide)
+    {
+        if (bg == 0)
+            DrawStageCell(bg, 0, 240, 0, 160, -1, -1, 0, 160);
+        else
+            DrawStageCell(bg, VIEW_LEFT, VIEW_RIGHT, VIEW_TOP, VIEW_BOTTOM, -1, -1, 0, 160);
+        return;
+    }
     PictureRows(bg, &top, &bottom);
     /*
      * The cable car's ride: its trees, ground and pylons scroll, and wrapped
@@ -5433,6 +5469,16 @@ static bool DrawStageBgTex(unsigned bg)
     bool wraps;
 
     if (!sStage || !LayerDrawable(bg)) return false;
+    if (sStageWide)
+    {
+        ViewBase();
+        if (bg == 0)
+            DrawLayerRect(bg, 0, 240, 0, 160, 0, 0, 1, 1, false, 0, 160);
+        else
+            DrawLayerRect(bg, VIEW_LEFT, VIEW_RIGHT, VIEW_TOP, VIEW_BOTTOM, VIEW_LEFT, VIEW_TOP, 1, 1,
+                          false, 0, 160);
+        return true;
+    }
     if (sStageFaded)
     {
         ViewBase();
@@ -5450,6 +5496,14 @@ static bool DrawStageBgTex(unsigned bg)
                 if (other != bg && sScrolls[other] && (Reg(0) & (0x100u << other))) wraps = true;
     }
     ViewBase();
+    /* Magnified, the GBA picture alone reaches the screen (RenderEye): the
+     * margins round it would be drawn for nothing, and on an Old 3DS they
+     * were most of a frame's drawing. */
+    if (sStageZoomed)
+    {
+        DrawLayerRect(bg, 0, 240, top, bottom, 0, top, 1, 1, false, top, bottom);
+        return true;
+    }
     if (wraps)
     {
         DrawLayerRect(bg, VIEW_LEFT, VIEW_RIGHT, top, bottom, VIEW_LEFT, top, 1, 1, false, top, bottom);
@@ -6006,7 +6060,7 @@ static void DrawObjects(unsigned priority, bool effects)
         unsigned boxW = affine && (attr0 & 0x200) ? width * 2 : width;
         unsigned boxH = affine && (attr0 & 0x200) ? height * 2 : height;
         int x = attr1 & 511, y = attr0 & 255;
-        if (sStage || sCentred || sBattle || sTransitionCompose)
+        if ((sStage && !sStageWide) || sCentred || sBattle || sTransitionCompose)
         {
             /*
              * The GBA's own reading: a sprite only comes back from the other
@@ -6847,6 +6901,15 @@ static void ComposeBand(int top, int bottom)
         int y0 = rects[i][1] > clipY0 ? rects[i][1] : clipY0, y1 = rects[i][3] < clipY1 ? rects[i][3] : clipY1;
 
         if (sTransitionCompose && !(mask & 17u)) continue;
+        /* Magnified, only the GBA picture reaches the screen (RenderEye):
+         * the parts of the partition in its margins are left out. */
+        if (sStageZoomed)
+        {
+            if (x0 < 0) x0 = 0;
+            if (x1 > 240) x1 = 240;
+            if (y0 < 0) y0 = 0;
+            if (y1 > 160) y1 = 160;
+        }
         if (x0 >= x1 || y0 >= y1) continue;
         C2D_Flush();
         Scissor(x0, y0, x1, y1);
@@ -8565,6 +8628,78 @@ static void RenderEye(C3D_RenderTarget *target, uint32_t clear, float parallax)
                 y1 = bottom;
                 scale = fmaxf(scale, (float)CTR_GAME_HEIGHT / (float)(y1 - y0));
             }
+        }
+        else if (sStageBottom < 160)
+        {
+            /* Down to sStageBottom, as wide as the screen, at its bottom;
+             * above it the stage's first row (a battle's sky) goes on. */
+            const float sx = (float)CTR_GAME_WIDTH / 240.0f;
+            /* The stage's first row is a dark line in the battle terrains'
+             * art, never meant to be seen on its own: it starts at the
+             * second. */
+            const float shown = (sStageBottom - 1) * sx, above = CTR_GAME_HEIGHT - shown;
+            const Tex3DS_SubTexture picture = {240, (u16)(sStageBottom - 1),
+                CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + 1) / 256.0f,
+                (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + sStageBottom) / 256.0f};
+            const Tex3DS_SubTexture sky = {240, 1,
+                CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + 1.25f) / 256.0f,
+                (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + 1.75f) / 256.0f};
+
+            C2D_ViewReset();
+            Blend(5, false, false);
+            if (sInfoH > 0 && sInfoTex.data)
+            {
+                /* With bands: the battle between them, as many of its rows
+                 * as fit, from its bottom up, centred; the bands over it. */
+                const int middle = CTR_GAME_HEIGHT - 2 * sInfoH;
+                int rows = (int)(middle / sx), top = sStageBottom - rows;
+                const float tw = (float)sInfoW / INFO_TEX_W, th = (float)sInfoH / INFO_TEX_H;
+                const Tex3DS_SubTexture over = {(u16)sInfoW, (u16)sInfoH, 0, 1, tw, 1 - th};
+                const Tex3DS_SubTexture under = {(u16)sInfoW, (u16)sInfoH, 0, 1 - th, tw, 1 - 2 * th};
+
+                if (top < 1) top = 1, rows = sStageBottom - 1;
+                {
+                    const Tex3DS_SubTexture part = {240, (u16)rows,
+                        CTR_STAGE_X / 512.0f, 1 - (CTR_STAGE_Y + top) / 256.0f,
+                        (CTR_STAGE_X + 240) / 512.0f, 1 - (CTR_STAGE_Y + sStageBottom) / 256.0f};
+
+                    SurfaceFilter(GPU_LINEAR);
+                    C2D_DrawImageAt((C2D_Image){&sSurface, &part}, 0, sInfoH + (middle - rows * sx) / 2, 0, NULL, sx, sx);
+                    SurfaceFilter(GPU_NEAREST);
+                }
+                C2D_DrawImageAt((C2D_Image){&sInfoTex, &over}, (CTR_GAME_WIDTH - sInfoW) / 2, 0, 0, NULL, 1, 1);
+                C2D_DrawImageAt((C2D_Image){&sInfoTex, &under}, (CTR_GAME_WIDTH - sInfoW) / 2,
+                                CTR_GAME_HEIGHT - sInfoH, 0, NULL, 1, 1);
+                C2D_Flush();
+                C3D_FrameSplit(0);
+                return;
+            }
+            if (above > 0)
+            {
+                /* The first row alone is flat: a sky shaded over it, deeper
+                 * at the top and gone where the stage begins, with a little
+                 * haze along its bottom so the two meet without a line. */
+                const float haze = above * 0.35f;
+
+                C2D_DrawImageAt((C2D_Image){&sSurface, &sky}, 0, 0, 0, NULL, sx, above);
+                C2D_Flush();
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+                C2D_DrawRectangle(0, 0, 0, CTR_GAME_WIDTH, above - haze,
+                                  C2D_Color32(0x40, 0x78, 0xD0, 0xB0), C2D_Color32(0x40, 0x78, 0xD0, 0xB0),
+                                  C2D_Color32(0x78, 0xA8, 0xE8, 0x40), C2D_Color32(0x78, 0xA8, 0xE8, 0x40));
+                C2D_DrawRectangle(0, above - haze, 0, CTR_GAME_WIDTH, haze,
+                                  C2D_Color32(0x78, 0xA8, 0xE8, 0x40), C2D_Color32(0x78, 0xA8, 0xE8, 0x40),
+                                  C2D_Color32(0xFF, 0xFF, 0xFF, 0x00), C2D_Color32(0xFF, 0xFF, 0xFF, 0x00));
+                C2D_Flush();
+                BlendForget();
+                Blend(5, false, false);
+            }
+            SurfaceFilter(GPU_LINEAR);
+            C2D_DrawImageAt((C2D_Image){&sSurface, &picture}, 0, above, 0, NULL, sx, sx);
+            SurfaceFilter(GPU_NEAREST);
+            C2D_Flush();
+            C3D_FrameSplit(0);
+            return;
         }
         {
             const Tex3DS_SubTexture picture = {240, (u16)(y1 - y0),
@@ -12345,7 +12480,7 @@ void CtrVideo_Present(void)
     /* The Pokédex drawn natively down there still has its device up here:
      * the top screen is drawn as with its picture down there (down), the
      * bottom one's picture is not. */
-    bool down = bottom || (wanted && native && CtrDexTop_Active());
+    bool down = bottom || (wanted && native && CtrDexTop_Active()) || (sDexTopAlone && CtrDexTop_Active()) || CtrTopCard_Active();
     bool dexUp = down && CtrDexTop_Active();
     sBottomInUse = bottom;
     if (dexUp)
@@ -12420,6 +12555,7 @@ void CtrVideo_Present(void)
     sStage = sStageRequested;
     sStageFaded = sStage && sStageFadedRequested;
     sStageZoomed = sStage && sStageZoomedRequested;
+    sStageWide = sStage && sStageWideRequested && !sStageZoomed && !sStageFaded;
     sCentred = sCentredRequested != CTR_CENTRED_NONE && !sStage;
     sCentredScreen = sCentred ? sCentredRequested : CTR_CENTRED_NONE;
     sBattle = sBattleRequested && !sStage && !sCentred;
@@ -13088,6 +13224,55 @@ const CtrVideoStats *CtrVideo_GetStats(void) { return &sStats; }
 void CtrVideo_SetStage(bool stage) { sStageRequested = stage; }
 void CtrVideo_SetStageFaded(bool faded) { sStageFadedRequested = faded; }
 void CtrVideo_SetStageZoomed(bool zoomed) { sStageZoomedRequested = zoomed; }
+void CtrVideo_SetStageWide(bool wide) { sStageWideRequested = wide; }
+void CtrVideo_SetDexTopAlone(bool alone) { sDexTopAlone = alone; }
+void CtrVideo_SetStageBottom(int rows) { sStageBottom = rows < 16 ? 16 : rows > 160 ? 160 : rows; }
+
+/* Bands over and under a cropped stage: canvas is width x (2 * bandH), its
+ * columns from the left, each from the bottom up (as the bottom screen's
+ * canvas); the top band its first bandH rows. NULL takes them away. */
+
+void CtrVideo_SetStageBands(const uint16_t *canvas, int width, int bandH)
+{
+    u16 *data;
+    int h = bandH * 2;
+
+    if (canvas == NULL || bandH <= 0 || width > INFO_TEX_W || h > INFO_TEX_H || sInfoFailed)
+    {
+        sInfoH = 0;
+        return;
+    }
+    if (!sInfoTex.data)
+    {
+        if (!C3D_TexInit(&sInfoTex, INFO_TEX_W, INFO_TEX_H, GPU_RGB565))
+        {
+            memset(&sInfoTex, 0, sizeof(sInfoTex));
+            sInfoFailed = true;
+            CtrLog_Write(CTR_LOG_ERROR, "video: no memory for the battle's bands (linear free=%lu)",
+                         (unsigned long)linearSpaceFree());
+            return;
+        }
+        C3D_TexSetFilter(&sInfoTex, GPU_NEAREST, GPU_NEAREST);
+        C3D_TexSetWrap(&sInfoTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    }
+    data = sInfoTex.data;
+    for (int ty = 0; ty + 8 <= h; ty += 8)
+        for (int tx = 0; tx + 8 <= width; tx += 8)
+        {
+            u16 *tile = data + ((ty / 8) * (INFO_TEX_W / 8) + tx / 8) * 64;
+
+            for (int x = 0; x < 8; ++x)
+            {
+                const uint16_t *column = canvas + (tx + x) * h + (h - 1 - ty);
+
+                for (int y = 0; y < 8; ++y)
+                    tile[sMorton[y * 8 + x]] = column[-y];
+            }
+        }
+    C3D_TexFlush(&sInfoTex);
+    sInfoW = width;
+    sInfoH = bandH;
+}
 bool CtrVideo_StageZoomed(void) { return sStageZoomedRequested; }
 void CtrVideo_SetCentred(unsigned screen) { sCentredRequested = screen < CTR_CENTRED_SCREENS ? screen : CTR_CENTRED_NONE; }
 void CtrVideo_SetBattle(bool battle) { sBattleRequested = battle; }

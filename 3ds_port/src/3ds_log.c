@@ -1,6 +1,7 @@
 #include <3ds.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <string.h>
 #include <sys/iosupport.h>
 #include <sys/stat.h>
@@ -123,6 +124,8 @@ static void DrainBinary(void)
         fclose(sBinFile);
         sBinFile = NULL;
     }
+    if (sBinFile != NULL)
+        fsync(fileno(sBinFile));
 }
 
 /* Everything in the ring, out to the card: by the writer, by the closer, or
@@ -178,6 +181,10 @@ static void Drain(void)
         fclose(sFile);
         sFile = NULL;
     }
+    /* The card's directory keeps a file's size from its last close or sync:
+     * without one, a crash or a power-off left the files at 0 bytes. */
+    if (sFile != NULL)
+        fsync(fileno(sFile));
     DrainBinary();
     sDrainEnd = svcGetSystemTick();
     LightLock_Unlock(&sDrainLock);
@@ -290,8 +297,11 @@ void CtrLog_Init(void)
         /* The ring already batches; a second buffer would only copy twice. */
         setvbuf(sFile, NULL, _IONBF, 0);
         svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
+        /* Above the game thread: it sleeps until a flush is due, then writes.
+         * Below it, a console that never finishes a frame early (an Old 3DS
+         * behind on every frame) never ran it, and the files stayed empty. */
         sWriter = threadCreate(Writer, NULL, 8 * 1024,
-                               priority + 2 <= 0x3F ? priority + 2 : 0x3F, -2, false);
+                               priority > 0x18 ? priority - 1 : priority, -2, false);
     }
     CtrLog_Write(CTR_LOG_BOOT, "--- new session ---");
     CtrLog_Write(CTR_LOG_FS, "SD log %s", sFile == NULL ? "disabled (no debug.txt) or unavailable"

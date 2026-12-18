@@ -71,6 +71,11 @@ const void *Port_ResolveMapAssetPointer(const void *ptr);
 void Port_SaveInit(void);
 bool Port_SaveIsAvailable(void);
 u16 Port_WriteFlash(u32 offset, const void *data, u32 size);
+/* Writes the small writes Port_WriteFlash held back to the file: once a
+ * frame and at exit. */
+void Port_FlushFlash(void);
+/* While a link is up: save writes go to the file in the background. */
+void Port_SetSaveInBackground(bool on);
 
 /* ── Reclaimable resource cache ─────────────────────────────────────────── */
 void Port_VisitGameHeap(void (*visit)(const void *, u32));

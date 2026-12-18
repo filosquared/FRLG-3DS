@@ -50,10 +50,21 @@ void CtrEmu_EndVBlank(void)
     REG_VCOUNT = 0;
 }
 
+/* A tap on the touch screen's message box, as an A press. */
+u16 CtrBottom_ExtraKeys(void);
+/* The touch Pokédex has the buttons: the game gets none. */
+bool8 CtrBottom_HoldsKeys(void);
+
 u16 Platform_GetKeyInput(void)
 {
     const CtrInput *input = CtrInput_Get();
-    u16 held = input->held;
+    u16 held = input->held | CtrBottom_ExtraKeys();
+
+    if (CtrBottom_HoldsKeys())
+    {
+        REG_KEYINPUT = KEYS_MASK;
+        return 0;
+    }
 
     /* Y is the 3DS's own SELECT, as in the Emerald build. */
     if (input->physicalHeld & CTR_KEY_Y)
@@ -74,11 +85,12 @@ void SoftReset(u32 flags)
 }
 
 /*
- * Nothing to flush: Port_WriteFlash commits each sector to the file as the
- * game writes it (3ds_compat.c).
+ * Port_WriteFlash commits each sector to the file as the game writes it;
+ * only small writes wait for the end of the frame (3ds_compat.c).
  */
 void Platform_StoreSaveFile(void)
 {
+    Port_FlushFlash();
 }
 
 void Platform_ReadFlash(u16 sector, u32 offset, void *dest, u32 size)

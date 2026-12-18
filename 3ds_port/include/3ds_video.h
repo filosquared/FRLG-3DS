@@ -183,7 +183,22 @@ void CtrVideo_SetStageFaded(bool faded);
 /* A stage shown magnified, as large as the top screen holds what can be seen
  * of it, centred (the legendaries' cutscenes; 3ds_video.c, RenderEye). */
 void CtrVideo_SetStageZoomed(bool zoomed);
+/* A stage shown 1:1 over the whole view, its tilemaps filled past the GBA
+ * screen by the game (FireRed's field); layer 0 stays the GBA picture. */
+void CtrVideo_SetStageWide(bool wide);
+/* The Pokédex device (3ds_dex_top.h) shown on the top screen in place of
+ * the game while CtrDexTop_Active, with no game screen on the bottom. */
+void CtrVideo_SetDexTopAlone(bool alone);
 bool CtrVideo_StageZoomed(void);
+/* A zoomed stage seen down to this row only (160: all of it), filling the
+ * screen's width, its bottom at the screen's, its top row drawn on up to the
+ * top of the screen: a FireRed battle, its text box being on the touch screen
+ * and the art under it cut off. */
+void CtrVideo_SetStageBottom(int rows);
+/* Bands over and under that stage, drawn by the game (FRLG's battle info):
+ * width x (2 * bandH) RGB565, columns from the left, each from the bottom
+ * up, the top band first. The stage is fitted between them. NULL: none. */
+void CtrVideo_SetStageBands(const uint16_t *canvas, int width, int bandH);
 /* Whether a field move's banner is up: BG0 then wraps across the whole
  * screen instead of being the text band (src/field_effect.c). */
 void CtrVideo_SetFieldBanner(bool banner);

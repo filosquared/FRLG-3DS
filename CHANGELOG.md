@@ -1,5 +1,209 @@
 # Changelog
 
+## FRLG 3DS — unreleased
+
+- A shop's buy list, the TM Case and the Berry Pouch on the touch screen,
+  looking like the touch bag: rows with icons, prices or counts (TMs and HMs
+  as their moves, in their types' colours), dragged to scroll; tap a row
+  twice (or BUY/SELECT) to choose it, the item's menu as buttons, and
+  +1/-1/+10/OK/BACK for amounts and questions. The top screen shows the item
+  picked at large, with a shop's price and a TM's power, accuracy and PP.
+- The summary screen on the touch screen: INFO, SKILLS and MOVES as tabs,
+  the party as small cards to go straight to a Pokémon, the moves as rows in
+  their types' colours (tap for the details, SWAP and tap another to
+  reorder), and PREV, NEXT and CLOSE. The game's own keys keep working.
+- Fixed a crash on Sludge and Acid: their animation asks for the third
+  frame of a one-frame list, which on a GBA happened to land on the Sludge
+  Bomb splash; that frame is now in the list, so it looks the same.
+- Fixed a crash in battle when an animation without an argument played:
+  weather carrying on (rain, sun, sandstorm, hail), Leftovers and berries
+  taking effect, a Smoke Ball or a Focus Band. The battle scripts leave that
+  argument as NULL, which a GBA reads harmlessly and a 3DS does not.
+- The game's own party menu on the touch screen: using or giving an item,
+  switching in battle, a move tutor and the like show the party as the
+  field's cards under the game's question; tap a card twice to choose it,
+  its menu (SHIFT, SUMMARY, ITEM...) as big buttons, and UP/DOWN/OK/BACK
+  for messages. The top screen shows the Pokémon picked at large.
+- Fixed a crash in battle on moves that shake the screen or a Pokémon
+  (Rock Throw, Rock Slide, Metal Claw, Dragon Claw, Ancient Power,
+  Superpower, Barrage, Snore): the animation rebuilt an address from two
+  halves and sign-extended the lower one.
+- The game's own bag on the touch screen: wherever it opens (START's BAG,
+  battles, giving an item, selling at a shop, the item PC) the bottom
+  screen shows the pockets as tabs and the items as a list to drag and
+  tap, the item's menu as buttons, and +1/-1/+10/OK/BACK for amounts and
+  questions; the top screen shows the item at large (and its sell price).
+- Touch move relearner: RELEARN (and the Move Maniac) list the moves to
+  remember on the touch screen as rows in their types' colours, with
+  power and PP, to scroll and tap; the top screen shows the move picked
+  beside the four the Pokémon knows. The questions get YES and NO and the
+  messages NEXT, so the whole relearner works by touch.
+- Move learning on both screens: when a Pokémon with four moves would learn
+  another (or at the Move Deleter), the touch screen shows the new move and
+  the four it knows, and the top compares the new move with the one picked.
+  Tap twice or FORGET to forget it; DON'T LEARN keeps them all. HMs stay.
+- Touch PC boxes: BOXES now opens the boxes on both screens. The bottom
+  shows the box as a grid with the party beside it; drag Pokémon between
+  places, in and out of the party, or onto an arrow to carry them to
+  another box. The top shows the Pokémon picked at large (or the box).
+  GAME PC opens the game's own boxes and comes back after. The PCs in
+  Pokémon Centers open them too (WITHDRAW, DEPOSIT and MOVE POKéMON).
+- Fixed two crashes on a 3DS in the PC's boxes, both null pointers the GBA
+  shrugged off: moving the cursor onto PARTY POKéMON or CLOSE BOX with no
+  Pokémon held, and leaving the boxes (the last frame still read the freed
+  box data).
+- FireRed 3DS and LeafGreen 3DS have their own logo, icon and HOME Menu
+  banner, and the forwarder CIA builds for each (`GAME=firered`).
+- Item shortcuts on the field's touch panel: BIKE, ROD, FINDER and REPEL,
+  a tap each. The party cards and buttons are a little shorter to fit them.
+- OPTION has an ASSIST tab: INSTANT TEXT, MOVE HINTS (super effective, not
+  very effective, no effect on the move buttons), HIDDEN ITEMS (a sparkle on
+  each), TRADE EVOS (at Lv. 40, no trade) and FAST-FORWARD (1x, 2x, 3x).
+  FAST BATTLES gains MAX.
+- When a Repel wears off, the game offers another; running works indoors.
+- A picked Pokémon's extras: BOXES (the PC's boxes from anywhere), RELEARN
+  (the move relearner, free) and STATS (its IVs and EVs on the top card).
+- SORT in the touch bag: by name, or by number.
+- The region map lists the picked place's wild Pokémon on the top screen,
+  by grass, surfing, rod and rocks, with rates, levels and caught marks.
+- ASSIST's SUSPEND saves and quits; the next start goes straight back to
+  the game.
+- The build notices edits to the files a game data file includes (an event
+  script, the specials list), and rebuilds it.
+
+- Songs from other games in the jukebox: 89 of Ruby, Sapphire and
+  Emerald's (Littleroot Town, Route 119, the Battle Frontier, the battles
+  with Kyogre, Groudon and Rayquaza, ...) and the two Gold and Silver songs
+  Emerald remade, each row tagged with its game. The build fetches and
+  converts them from the pinned pokeemerald, with Emerald's own instruments
+  (`gen_extra_songs.py`); `--no-extra-songs` leaves them out.
+
+- A jukebox: OPTION's new JUKEBOX tab lists the game's songs to drag or
+  flick through; a tap plays one in place of the map's song. KEEP keeps it
+  playing from map to map, on the bike and surfing too, and next time the
+  game starts; MAP goes back to the map's own song. Battles and the story's
+  songs still play as before.
+
+- Battle entrances after Black and White's: a trainer battle opens on a VS
+  screen on the top screen, split on a slant in the trainer's colours (a
+  Gym Leader's or Elite Four member's type, the Champion's gold, the
+  rival's blue, Team Rocket's red), the two of you sliding in, "VS"
+  slamming down with a flash, and your names. A legendary appears as a
+  silhouette over red rays, then in colour with its name. The battle
+  starts as the screen folds away; A or B moves it on, and VS SCREENS in
+  the options turns it off.
+
+- Trades and link battles with a friend on an emulator: the Cable Club's
+  link cable runs over Wi-Fi to VisualBoyAdvance-M 2.2 playing the original
+  GBA game (Options → Link → Type → Cable, then Start Network Link, Client,
+  the 3DS's address). A CABLE chip on the touch screen shows WAITING with
+  the address to type, LINKED, or NO WI-FI. The link runs slower than the
+  game alone.
+- Saving gathers a frame's small writes into one write to the save file,
+  and while linked the save is written on a thread of its own, so the link
+  save no longer takes minutes. Emerald's save goes the same way.
+
+- Smooth motion on the touch screen: screens slide and fade in with an
+  ease-out (deeper ones from the right, back out to the left; others
+  cross-fade), buttons sink and darken when pressed and spring back, a
+  picked card's highlight fades in and out, a dragged card follows your
+  finger and the two cards of a swap glide to their places, and the party's
+  HP and your money count to their new values.
+- No more split picture on the touch screen: a frame is copied to the screen
+  at the start of the next one, just after the display starts its refresh,
+  so a busy screen (the Pokédex) no longer shows one side a frame behind
+  the other while it slides.
+- No more help screen on L or R: the buttons do nothing in the field in
+  the HELP button mode.
+- The party on the touch screen works: tap a Pokémon to pick it and the top
+  screen shows it at large (types, HP, stats, nature, ability, held item,
+  moves with their PP). Drag a card onto another to swap the two, or SWITCH
+  and tap the other; SUMMARY opens the game's summary on it and PARTY the
+  party menu with its cursor there. The +Control Pad, A, SELECT and B work
+  too while a Pokémon is picked.
+- A touch bag: BAG opens the pockets as tabs, the items in a list with
+  their icons and counts that you drag or flick, and the item at large on
+  the top screen with its description. USE, GIVE and TOSS run the game's own
+  action for that item (the bag opens on it with the action chosen), and you
+  come back to the touch bag after; SELECT registers a key item.
+- A touch options page: OPTION opens the game's own options (text speed,
+  battle scene, battle style, sound, buttons) as rows of choices you tap,
+  and an EXTRAS tab with the port's own: EXP SHARE (the Pokémon that fought
+  get all the EXP, the rest of the party half), AUTO-RUN (run without B,
+  hold B to walk), FAST BATTLES (quicker HP and EXP bars and pauses) and
+  WIDE FIELD (turn it off for the magnified GBA view).
+- A flashier catch: the ball leaves a glowing trail, flashes on each shake
+  and bursts into stars when it clicks; then "Gotcha!" and the Pokémon drop
+  in on the top screen in place of the battle until you go on.
+- Naming on the top screen: while you type a name, the top screen shows who
+  you are naming, large, with the name in big letters as you type it.
+- A touch Pokédex: POKéDEX opens a list of the Pokémon you have seen, with
+  their icons and a Poké Ball for those caught, that you drag or flick;
+  tap one for its page (category, types, height, weight, entry and cry),
+  swipe or PREV/NEXT through them, and show all or only those caught. The
+  top screen turns into the Pokédex itself, with the Pokémon in its window
+  on the ground where it lives.
+- Wide field: the field fills the whole top screen at its real size,
+  showing 25×15 tiles instead of 15×10, with the people and the next town
+  or route coming into view at its edges. Menus and text boxes stay in the
+  middle; caves lit by Flash, weather and battles show the GBA picture
+  magnified as before.
+- Typing on the touch screen: whenever the game asks for a name, the bottom
+  screen shows a keyboard (letters, case, digits and symbols, SPACE, DEL,
+  OK).
+- Dialogue on the touch screen: while someone talks in the field, or Oak
+  speaks before a new game, the text is shown on the bottom screen, at the top screen's size, instead of on the
+  top one.
+- In battle the top screen shows only the battle: the text box, the
+  FIGHT/BAG/POKéMON/RUN box and the move list are all on the touch screen.
+  The text takes the party's place there, and a tap on it goes on
+  as in the field; the selected action is ringed like the selected move.
+  The top screen shows the battle down to where the box began, as wide as
+  the screen, so nothing is cut off, between two info bands: the
+  opponent above and your Pokémon below, with name, gender, level, types,
+  status, a caught mark and an HP bar that drains with the hit (yours with
+  the HP and EXP, the opponent's HP in percent). The game's own HP boxes
+  are no longer drawn over the battle.
+- The battle touch screen is laid out like Black 2 and White 2's: the text
+  box at the top, a big red FIGHT button under it, and BAG, RUN and
+  POKéMON along the bottom, in yellow, blue and green, on a dark backdrop.
+  FIGHT turns them into four glossy move buttons in their type's colour,
+  with the type and PP, and a CANCEL bar.
+- An interactive region map in the POKéMON button's place (the party cards
+  open the party): tap or drag to see any town, route or cave by name, with
+  where you are, the towns you have been to, HERE and a switch between the
+  Kanto and Sevii maps you have.
+- Smoother still: a press on a button, a pick on the map or a new line of
+  battle text redraws only that part of the touch screen.
+- Smoother play on the Old 3DS: the touch screen is drawn much faster
+  (cached text boxes and icon backgrounds, a faster blend for the rounded
+  corners and shadows, and no redraws for values that do not show), so it
+  no longer holds up the game's frames during animations.
+- Text boxes on the touch screen are white and rounded, as in Black 2 and
+  White 2, with dark text at twice the GBA's size, crisp instead of
+  smoothed (1.5x only for a page too long for 2x).
+- The rest of the touch screen has the same look: the party cards, the
+  menu buttons (each in its own colour), the header, the map, SKIP and the
+  naming keyboard, on the same dark backdrop.
+- SKIP: a button under the text that runs through the whole conversation,
+  stopping at any question.
+- Skippable text: A or B, or a tap on the touch screen, prints the rest of a
+  page at once; a tap on a printed page goes on.
+- Fixed: the Pokémon summary screen read freed memory when it opened and
+  closed.
+- Much faster on Old 3DS: the top screen no longer draws the margins
+  around the magnified picture, which are never shown (the frame's drawing
+  was about four times what it is now), and the touch screen's party icons
+  are redrawn on their own instead of with the whole panel.
+- Fixed: entering a Pokémon Center crashed the game on a 3DS.
+- Fixed: leaving the party menu in a battle crashed the game. pokeemerald's
+  other fixes for out-of-bounds and NULL reads are applied where FireRed has
+  the same code.
+- Fixed: on an Old 3DS the SD log (`debug.txt`) stayed empty.
+- Fixed: move animations that squash or stretch a Pokémon (Defense Curl and
+  others) read the wrong frames: the Pokémon vanished, grey shapes covered
+  the screen and the battle stalled for about 100 seconds.
+
 ## FRLG 3DS 0.1.0 — 2026-12-14
 
 The first version of the FireRed/LeafGreen port: pret/pokefirered on the 3DS

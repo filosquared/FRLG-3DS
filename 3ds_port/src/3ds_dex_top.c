@@ -104,7 +104,118 @@ void CtrDexTop_BackdropRow(unsigned y, const uint16_t *row)
 }
 
 void CtrDexTop_Hide(void) { sActive = false; }
-bool CtrDexTop_Active(void) { return sActive; }
+
+/* ── The card (CtrTopCard_Show) ─────────────────────────────────────── */
+
+#define CARD_W CTR_TOP_CARD_W
+#define CARD_H CTR_TOP_CARD_H
+#define CARD_TEX_W 512
+#define CARD_TEX_H 256
+#define CARD_DROP_FRAMES 14
+static bool sCard, sCardDirty, sCardTex, sCardFailLogged;
+static unsigned sCardStyle, sCardTick, sCardRetry;
+static uint16_t sCardPixels[CARD_W * CARD_H];
+static C3D_Tex sCardTexture;
+
+void CtrTopCard_Show(const uint16_t *pixels, unsigned style)
+{
+    if (!sCard || style != sCardStyle) sCardTick = 0;
+    sCard = true;
+    sCardStyle = style;
+    memcpy(sCardPixels, pixels, sizeof(sCardPixels));
+    sCardDirty = true;
+}
+
+void CtrTopCard_Hide(void) { sCard = false; }
+bool CtrTopCard_Active(void) { return sCard; }
+
+static void CardUpload(void)
+{
+    if (!sCardTex)
+    {
+        if (sCardRetry != 0)
+        {
+            --sCardRetry;
+            return;
+        }
+        if (!C3D_TexInit(&sCardTexture, CARD_TEX_W, CARD_TEX_H, GPU_RGB565))
+        {
+            sCardRetry = TEX_RETRY_FRAMES;
+            if (!sCardFailLogged)
+                CtrLog_Write(CTR_LOG_ERROR, "top card: no linear memory (free=%lu)", (unsigned long)linearSpaceFree());
+            sCardFailLogged = true;
+            return;
+        }
+        sCardFailLogged = false;
+        C3D_TexSetFilter(&sCardTexture, GPU_NEAREST, GPU_NEAREST);
+        C3D_TexSetWrap(&sCardTexture, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+        sCardTex = true;
+        sCardDirty = true;
+    }
+    ++sCardTick;
+    if (!sCardDirty) return;
+    {
+        uint16_t *texels = sCardTexture.data;
+
+        for (unsigned x = 0; x < CARD_W; ++x)
+        {
+            const uint16_t *column = &sCardPixels[x * CARD_H + CARD_H - 1];
+
+            for (unsigned y = 0; y < CARD_H; ++y)
+                texels[CtrVideo_Texel(x, y, CARD_TEX_W)] = column[-(int)y];
+        }
+        C3D_TexFlush(&sCardTexture);
+    }
+    sCardDirty = false;
+}
+
+/* A four-pointed star of bars, `r` its arm's length. */
+static void Star(float x, float y, float r, uint32_t colour)
+{
+    float t = r > 3.0f ? 2.0f : 1.0f;
+
+    C2D_DrawRectSolid(x - r, y - t / 2, 0, 2 * r, t, colour);
+    C2D_DrawRectSolid(x - t / 2, y - r, 0, t, 2 * r, colour);
+    C2D_DrawRectSolid(x - r / 3, y - r / 3, 0, 2 * r / 3, 2 * r / 3, colour);
+}
+
+static void CardDrawEye(float sign, float slider)
+{
+    const Tex3DS_SubTexture sub = {CARD_W, CARD_H, 0.0f, 1.0f, CARD_W / (float)CARD_TEX_W,
+                                   1.0f - CARD_H / (float)CARD_TEX_H};
+    float dy = 0.0f;
+
+    (void)sign; (void)slider;
+    if (!sCardTex)
+    {
+        C2D_DrawRectSolid(0, 0, 0, CTR_GAME_WIDTH, CTR_GAME_HEIGHT, C2D_Color32(0, 0, 0, 255));
+        return;
+    }
+    if (sCardStyle == CTR_CARD_CELEBRATE && sCardTick < CARD_DROP_FRAMES)
+    {
+        /* Dropped in from above, easing out with a little bounce. */
+        float t = sCardTick / (float)CARD_DROP_FRAMES;
+
+        dy = -CARD_H * (1.0f - t) * (1.0f - t) + sinf(t * 3.14159f) * 10.0f;
+        C2D_DrawRectSolid(0, 0, 0, CTR_GAME_WIDTH, CTR_GAME_HEIGHT, C2D_Color32(0, 0, 0, 255));
+    }
+    C2D_DrawImageAt((C2D_Image){&sCardTexture, &sub}, 0, roundf(dy), 0, NULL, 1.0f, 1.0f);
+    if (sCardStyle != CTR_CARD_CELEBRATE) return;
+    /* Twinkling stars, each on its own beat. */
+    for (unsigned i = 0; i < 18; ++i)
+    {
+        unsigned seed = i * 2654435761u;
+        float x = 12 + (seed >> 8) % (CARD_W - 24), y = 10 + (seed >> 18) % (CARD_H - 20);
+        unsigned period = 40 + (seed >> 4) % 30, phase = (sCardTick + (seed >> 12)) % period;
+        float s = phase < period / 2 ? phase / (float)(period / 2) : (period - phase) / (float)(period / 2);
+
+        if (s < 0.15f) continue;
+        Star(x, y + dy, 1.0f + s * 5.0f,
+             i & 1 ? C2D_Color32(255, 255, 255, (uint8_t)(255 * s)) : C2D_Color32(255, 228, 120, (uint8_t)(255 * s)));
+    }
+}
+
+bool CtrDexTop_Active(void) { return sActive || sCard; }
 
 static bool TexturesReady(void)
 {
@@ -148,6 +259,11 @@ static bool TexturesReady(void)
 
 void CtrDexTop_Upload(void)
 {
+    if (sCard)
+    {
+        CardUpload();
+        return;
+    }
     if (!sActive || !TexturesReady()) return;
     ++sTick;
     if (sPictureDirty)
@@ -180,6 +296,12 @@ void CtrDexTop_Idle(void)
 {
     /* Not shown: the next time it is, the textures are tried at once. */
     sTexRetry = 0;
+    sCardRetry = 0;
+    if (sCardTex)
+    {
+        C3D_TexDelete(&sCardTexture);
+        sCardTex = false;
+    }
     if (!sTexAllocated) return;
     C3D_TexDelete(&sPictureTex);
     C3D_TexDelete(&sBackdropTex);
@@ -242,6 +364,11 @@ void CtrDexTop_DrawEye(float sign, float slider)
     const uint32_t grey = C2D_Color32(52, 52, 58, 255), greyLight = C2D_Color32(190, 190, 196, 255);
     const int x0 = WIN_X, y0 = WIN_Y, w = WIN_W, h = WIN_H;
 
+    if (sCard)
+    {
+        CardDrawEye(sign, slider);
+        return;
+    }
     if (!sActive) return;
     if (slider < 0.0f) slider = 0.0f;
     if (slider > 1.0f) slider = 1.0f;

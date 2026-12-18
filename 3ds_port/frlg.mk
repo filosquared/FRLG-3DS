@@ -7,15 +7,17 @@
 # This is the first stage of the FireRed/LeafGreen port: the game boots and
 # plays on the top screen with its sound and its save. What it leaves out of
 # the Emerald build (full.mk), for later stages:
-#   - the GBA geometry is kept for every screen (DISPLAY_WIDTH 240): the whole
-#     picture is shown as one stage, scaled to the top screen, rather than the
-#     widened field and the centred menus;
+#   - the GBA geometry is kept for every screen (DISPLAY_WIDTH 240): each
+#     screen is shown as one stage, scaled to the top screen, except the plain
+#     field, which the game lays out 400x240 and the stage shows 1:1
+#     (CtrVideo_SetStageWide); the menus are not centred on the wider screen;
 #   - the game's graphics are linked into its read-only data (INCBIN expanded
 #     by preproc), so there is no asset index, and no map payloads: the data
 #     bundle (romfs/gamedata) carries them all;
-#   - no bottom-screen interface, voxel world, Pokedex top screen, local
-#     wireless, Nuzlocke tracker, randomizer or day/night: src/frlg/ stands in
-#     for the hooks those need.
+#   - not the Emerald build's bottom-screen interface (src/frlg/ has its own
+#     touch panel and Pokedex, which shows the Emerald build's Pokedex device
+#     on the top screen), voxel world, local wireless, Nuzlocke tracker,
+#     randomizer or day/night: src/frlg/ stands in for the hooks those need.
 # The script and song bundles and the game data bundle are the Emerald build's
 # own mechanism (scripts/ctr_bundle.py).
 
@@ -29,10 +31,12 @@ GAME_REVISION ?= 0
 GAME_LANGUAGE ?= ENGLISH
 ifeq ($(GAME_VERSION),FIRERED)
 TARGET := firered3ds
+APP_ICON := assets/artwork/frlg/icon_firered.png
 APP_TITLE := FireRed 3DS
 APP_FILE := FireRed3DS
 else ifeq ($(GAME_VERSION),LEAFGREEN)
 TARGET := leafgreen3ds
+APP_ICON := assets/artwork/frlg/icon_leafgreen.png
 APP_TITLE := LeafGreen 3DS
 APP_FILE := LeafGreen3DS
 else
@@ -77,7 +81,7 @@ LIBS := -lcitro2d -lcitro3d -lctru -lm
 NATIVE_SRCS := src/main_3ds.c src/3ds_log.c src/3ds_platform.c src/3ds_input.c src/3ds_input_decode.c \
 	src/3ds_fs.c src/3ds_audio.c src/3ds_data.c src/3ds_pak.c src/3ds_settings.c src/3ds_prof.c \
 	src/3ds_gpumem.c src/3ds_scenario.c src/3ds_video.c src/3ds_video_decode.c \
-	src/3ds_bottom_screen.c src/frlg/3ds_frlg_native.c
+	src/3ds_bottom_screen.c src/3ds_dex_top.c src/frlg/3ds_frlg_native.c src/frlg/3ds_frlg_cable_net.c
 NATIVE_OBJS := $(patsubst src/%.c,$(BUILD)/native/%.o,$(NATIVE_SRCS))
 
 # ── Game translation units: pokefirered, compiled for the ARM11 ─────────────
@@ -113,13 +117,17 @@ GAME_DATA_SRCS := $(filter-out $(patsubst %,$(ROOT)/data/%.s,$(SCRIPT_DATA_SRCS)
 GAME_DATA_OBJS := $(patsubst $(ROOT)/%.s,$(BUILD)/root/%.o,$(GAME_DATA_SRCS))
 GAME_DATA_OBJS += $(BUILD)/root/3ds_script_blob.o $(BUILD)/root/3ds_script_keep.o $(BUILD)/root/3ds_song_blob.o
 
+# Songs from other games, for the jukebox: tools/bootstrap.py makes them from
+# pokeemerald (scripts/gen_extra_songs.py). Without them the includes they fill
+# are written empty here, before the song list is read.
+$(shell "$(PYTHON)" scripts/gen_extra_songs.py --tree $(ROOT) --if-missing)
 GAME_SONG_SRCS := $(wildcard $(ROOT)/sound/songs/*.s) $(patsubst %.mid,%.s,$(wildcard $(ROOT)/sound/songs/midi/*.mid))
 GAME_SONG_OBJS := $(patsubst $(ROOT)/%.s,$(BUILD)/root/%.o,$(GAME_SONG_SRCS))
 
 # The port's game-side bridge: game headers, no libctru.
 BRIDGE_SRCS := src/3ds_compat.c src/3ds_script_loader.c src/3ds_sound.c \
 	src/frlg/3ds_frlg_game.c src/frlg/3ds_frlg_bridge.c \
-	src/frlg/3ds_frlg_bottom.c
+	src/frlg/3ds_frlg_bottom.c src/frlg/3ds_frlg_dex_top.c src/frlg/3ds_frlg_cable.c
 BRIDGE_OBJS := $(patsubst src/%.c,$(BUILD)/bridge/%.o,$(BRIDGE_SRCS))
 SOUND_WRAPPED := m4aSoundVSync m4aSoundMain m4aSoundInit m4aSoundMode m4aSoundVSyncOn m4aSoundVSyncOff \
 	m4aSongNumStart m4aSongNumStartOrChange m4aSongNumStartOrContinue m4aSongNumStop m4aSongNumContinue \
@@ -156,7 +164,12 @@ $(BUILD)/root/%.o: $(ROOT)/%.c frlg.mk
 		| "$(CC)" $(GAMEFLAGS) $(GAMECFLAGS) -x c -c -o $(CURDIR)/$@ -
 	@sed -i 's# src/# $(ROOT)/src/#g; s#^src/#$(ROOT)/src/#' $(@:.o=.d)
 
-$(BUILD)/root/data/%.o: $(ROOT)/data/%.s frlg.mk
+# The files a data file includes (scaninc), so that an edited script, table
+# or special list rebuilds it: only the assembly ones, and only those there
+# already (the generated ones are made before this build).
+DATA_DEPS = $(wildcard $(addprefix $(ROOT)/,$(filter %.inc %.s %.h,$(shell cd $(ROOT) && "$(SCANINC)" -I include -I . data/$(1).s 2>/dev/null))))
+.SECONDEXPANSION:
+$(BUILD)/root/data/%.o: $(ROOT)/data/%.s frlg.mk $$(call DATA_DEPS,$$*)
 	@mkdir -p $(dir $@)
 	cd $(ROOT) && "$(PREPROC)" data/$*.s charmap.txt | "$(CPPTOOL)" -Iinclude -I. -DPORT_BRIDGE - \
 		| "$(PREPROC)" -ie data/$*.s charmap.txt | $(ASM_PSEUDO_OP_CONV) \
@@ -246,8 +259,8 @@ $(FRLG_ROMFS)/boot.txt: romfs/boot.txt
 	cp $< $@
 	printf 'embedded\n' > $(FRLG_ROMFS)/data.embedded
 
-$(TARGET).smdh: frlg.mk
-	$(DEVKITPRO)/tools/bin/smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" assets/artwork/icon.png $@
+$(TARGET).smdh: frlg.mk $(APP_ICON)
+	$(DEVKITPRO)/tools/bin/smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" $(APP_ICON) $@
 
 $(TARGET).3dsx: $(BUILD)/$(TARGET)_3dsx.elf $(TARGET).smdh $(FRLG_ROMFS)/boot.txt $(ROMFS_OUTS)
 	$(DEVKITPRO)/tools/bin/3dsxtool $< $@ --smdh=$(TARGET).smdh --romfs=$(FRLG_ROMFS)

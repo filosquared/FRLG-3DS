@@ -97,12 +97,6 @@ void VoxelSwoop_Step(VoxelSwoop *s) { (void)s; }
 bool VoxelBattle_IsLink(void) { return false; }
 unsigned VoxelBattle_Shadows(VoxelBattleShadow *out, unsigned max) { (void)out; (void)max; return 0; }
 
-/* ── Pokedex on the top screen ───────────────────────────────────────────── */
-bool CtrDexTop_Active(void) { return false; }
-void CtrDexTop_DrawEye(float sign, float slider) { (void)sign; (void)slider; }
-void CtrDexTop_Idle(void) {}
-void CtrDexTop_Upload(void) {}
-
 /* ── Battle info boxes ───────────────────────────────────────────────────── */
 const uint32_t *CtrBattleHud_BoxArt(bool middle, int *x, int *y, int *w, int *h)
 {
