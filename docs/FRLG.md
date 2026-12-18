@@ -221,6 +221,25 @@ on SELECT.
   pick, left and right (or L and R) change pockets, A uses, SELECT registers
   and B or START closes.
 
+### The game's own bag
+
+Wherever the game opens its own bag (START's BAG, a battle, giving an
+item from the party or the PC boxes, selling at a shop, storing at the
+item PC) the touch panel shows it as the touch bag looks
+(`3ds_frlg_gamebag.inc`): the pockets as tabs, the pocket's items in a list
+to drag and tap, and buttons down the side; the top screen shows the item
+picked at large, and at a shop what it sells for. A tap picks an item and
+a second tap (or CHOOSE, GIVE, SELL or STORE, as the bag was opened for)
+chooses it; CLOSE closes the bag. The item's menu (USE, GIVE, TOSS,
+REGISTER...) becomes the side buttons. Anything else the bag asks (how
+many, YES/NO, a message) gets +1, -1, +10, OK and BACK, which press the
+game's Up, Down, Right, A and B (`CtrBottom_ExtraKeys`). Each choice goes
+to `item_menu.c` as if made by hand (`CtrGameBag_Get`, `CtrGameBag_Send`:
+the game's list moves to the item, a pocket is switched one step at a time),
+so what follows is the game's own. While the list or the menu waits the
+game's buttons are held: the +Control Pad moves the pick (left and right,
+or L and R, change pockets), A chooses and B closes or cancels.
+
 ### Learning a move
 
 When a Pokémon with four moves would learn another (a level, a TM or HM,

@@ -2,6 +2,11 @@
 
 ## FRLG 3DS — unreleased
 
+- The game's own bag on the touch screen: wherever it opens (START's BAG,
+  battles, giving an item, selling at a shop, the item PC) the bottom
+  screen shows the pockets as tabs and the items as a list to drag and
+  tap, the item's menu as buttons, and +1/-1/+10/OK/BACK for amounts and
+  questions; the top screen shows the item at large (and its sell price).
 - Touch move relearner: RELEARN (and the Move Maniac) list the moves to
   remember on the touch screen as rows in their types' colours, with
   power and PP, to scroll and tap; the top screen shows the move picked

@@ -47,7 +47,10 @@ controles) ele reutiliza para Kanto.
 - **Mochila de toque**: BAG mostra os bolsos na tela de toque, com ícones e
   quantidades numa lista que você arrasta, e o item grande na tela de cima
   com o que ele faz. USE, GIVE e TOSS vão direto à ação do jogo para aquele
-  item; SELECT registra um item-chave.
+  item; SELECT registra um item-chave. A mochila do próprio jogo (BAG do
+  START, batalhas, dar itens, vender em lojas, o PC de itens) fica igual:
+  toque num item para escolhê-lo, o menu dele vira botões, e +1/-1/+10/OK/
+  BACK para quantidades e perguntas.
 - **Aprender golpes**: quando um Pokémon com quatro golpes aprenderia
   outro, a tela de toque mostra o golpe novo e os quatro que ele sabe; a
   de cima compara o novo com o escolhido. Toque duas vezes, ou FORGET,

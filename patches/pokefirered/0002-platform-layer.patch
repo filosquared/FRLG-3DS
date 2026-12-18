@@ -505,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..42ee26f9a2bda6dad99b9ce0413717538bd0004e
+index 0000000000000000000000000000000000000000..05f1793c653b041df115670d37cec73889f61e48
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,71 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -566,6 +566,13 @@ index 0000000000000000000000000000000000000000..42ee26f9a2bda6dad99b9ce041371753
 +enum { CTR_RELEARN_LIST, CTR_RELEARN_ASK, CTR_RELEARN_BUSY };
 +bool8 CtrRelearn_Get(struct Pokemon **mon, const u16 **moves, u8 *count, u8 *phase, bool8 *ready, const u8 **text);
 +u8 CtrRelearn_TakePick(void);
++enum { CTR_GAMEBAG_LIST, CTR_GAMEBAG_MENU, CTR_GAMEBAG_BUSY };
++#define CTR_GAMEBAG_CANCEL 0xFE
++#define CTR_GAMEBAG_POCKET 0x80 /* | pocket */
++bool8 CtrGameBag_Get(u8 *location, u8 *pocket, u16 *cursor, u8 *phase, bool8 *ready, bool8 *canSwitch);
++void CtrGameBag_Send(u8 phase, u8 pick);
++u8 CtrGameBag_Menu(u8 *actions, u8 max);
++const u8 *CtrGameBag_ActionName(u8 action);
 +void CtrMoveRelearner_OpenFromField(u8 slot);
 +void CtrSuspend_Quit(void);
 +bool8 CtrResume_Take(void);
@@ -2274,10 +2281,29 @@ index bec0f3144ece4167b27dd2eccc0fd12546bf95c4..3c61890ab5b5ea603a4ce57b2da08c0a
  }
  
 diff --git a/src/item_menu.c b/src/item_menu.c
-index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea01f4d512 100644
+index 8f52ead00ec1e34df74dadb71aa23439d507b073..e8f92a29ebd7a10914ec96ca3f13da9b7f2a4926 100644
 --- a/src/item_menu.c
 +++ b/src/item_menu.c
-@@ -304,6 +304,65 @@ static const u8 sBlit_SelectButton[] = INCBIN_U8("graphics/interface/select_butt
+@@ -11,6 +11,7 @@
+ #include "help_system.h"
+ #include "item.h"
+ #include "item_menu.h"
++#include "platform.h"
+ #include "item_menu_icons.h"
+ #include "item_use.h"
+ #include "link.h"
+@@ -101,6 +102,10 @@ static void Task_AnimateWin0v(u8 taskId);
+ static void ShowBagOrBeginWin0OpenTask(void);
+ static void All_CalculateNItemsAndMaxShowed(void);
+ static void Task_BagMenu_HandleInput(u8 taskId);
++#ifdef PLATFORM_3DS
++static bool8 CtrGameBag_TakeList(u8 taskId);
++static u8 CtrGameBag_TakeMenu(void);
++#endif
+ static void Task_ItemContextMenuByLocation(u8 taskId);
+ static void Bag_FillMessageBoxWithPalette(u32 a0);
+ static u8 ProcessPocketSwitchInput(u8 taskId, u8 pocketId);
+@@ -304,6 +309,65 @@ static const u8 sBlit_SelectButton[] = INCBIN_U8("graphics/interface/select_butt
  #define tSwitchCounter data[12]
  #define tSwitchState   data[13]
  
@@ -2343,7 +2369,7 @@ index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea
  void GoToBagMenu(u8 location, u8 pocket, MainCallback bagCallback)
  {
      u8 i;
-@@ -444,6 +503,9 @@ static bool8 LoadBagMenuGraphics(void)
+@@ -444,6 +508,9 @@ static bool8 LoadBagMenuGraphics(void)
          All_CalculateNItemsAndMaxShowed();
          CalculateInitialCursorPosAndItemsAbove();
          UpdatePocketScrollPositions();
@@ -2353,7 +2379,7 @@ index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea
          gMain.state++;
          break;
      case 11:
-@@ -1047,6 +1109,28 @@ static void Task_BagMenu_HandleInput(u8 taskId)
+@@ -1047,6 +1114,30 @@ static void Task_BagMenu_HandleInput(u8 taskId)
          return;
      if (IsActiveOverworldLinkBusy() == TRUE)
          return;
@@ -2378,11 +2404,13 @@ index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea
 +            return;
 +        }
 +    }
++    if (CtrGameBag_TakeList(taskId))
++        return;
 +#endif
      switch (ProcessPocketSwitchInput(taskId, gBagMenuState.pocket))
      {
      case 1:
-@@ -1446,6 +1530,23 @@ static void Task_FieldItemContextMenuHandleInput(u8 taskId)
+@@ -1446,6 +1537,33 @@ static void Task_FieldItemContextMenuHandleInput(u8 taskId)
      s8 input;
      if (IsActiveOverworldLinkBusy() != TRUE)
      {
@@ -2402,11 +2430,21 @@ index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea
 +                }
 +            }
 +        }
++        {
++            u8 pick = CtrGameBag_TakeMenu();
++
++            if (pick < sContextMenuNumItems || pick == CTR_GAMEBAG_CANCEL)
++            {
++                PlaySE(SE_SELECT);
++                sItemMenuContextActions[pick == CTR_GAMEBAG_CANCEL ? ITEMMENUACTION_CANCEL : sContextMenuItemsPtr[pick]].func.void_u8(taskId);
++                return;
++            }
++        }
 +#endif
          input = Menu_ProcessInputNoWrapAround();
          switch (input)
          {
-@@ -2019,6 +2120,28 @@ static void Task_TryDoItemDeposit(u8 taskId)
+@@ -2019,6 +2137,28 @@ static void Task_TryDoItemDeposit(u8 taskId)
      }
  }
  
@@ -2435,6 +2473,149 @@ index 8f52ead00ec1e34df74dadb71aa23439d507b073..85d594001bf8799fd4d3c329b76fcaea
  bool8 UseRegisteredKeyItemOnField(void)
  {
      u8 taskId;
+@@ -2395,3 +2535,142 @@ static void Task_Bag_TeachyTvTMs(u8 taskId)
+         data[8]++;
+     }
+ }
++
++#ifdef PLATFORM_3DS
++// The game's own bag on the touch screen (3ds_frlg_gamebag.inc). While its
++// list waits (CTR_GAMEBAG_LIST, ready) the bottom screen picks an item, a
++// pocket or CANCEL; while the item's menu waits (CTR_GAMEBAG_MENU) one of
++// its entries; each is taken as if chosen by hand. Anything else the bag
++// asks (how many, YES/NO, a message) is CTR_GAMEBAG_BUSY: the bottom screen
++// has buttons for the game's keys then.
++static u8 sCtrGameBagPick = 0xFF, sCtrGameBagPickPhase;
++
++void CtrGameBag_Send(u8 phase, u8 pick)
++{
++    sCtrGameBagPick = pick;
++    sCtrGameBagPickPhase = phase;
++}
++
++static u8 CtrGameBag_Take(u8 phase)
++{
++    u8 pick = sCtrGameBagPick;
++
++    if (pick == 0xFF || sCtrGameBagPickPhase != phase)
++        return 0xFF;
++    sCtrGameBagPick = 0xFF;
++    return pick;
++}
++
++static u8 CtrGameBag_TakeMenu(void)
++{
++    return CtrGameBag_Take(CTR_GAMEBAG_MENU);
++}
++
++// The list on the item picked, as if moved there by hand.
++static void CtrGameBag_ListTo(u8 taskId, u16 index)
++{
++    s16 *data = gTasks[taskId].data;
++    u8 p = gBagMenuState.pocket;
++    u16 total = sBagMenuDisplay->nItems[p] + 1, show = sBagMenuDisplay->maxShowed[p], pos = 0, row = index;
++
++    if (total > show)
++    {
++        pos = index < show / 2 ? 0 : index - show / 2;
++        if (pos > total - show)
++            pos = total - show;
++        row = index - pos;
++    }
++    DestroyListMenuTask(data[0], NULL, NULL);
++    gBagMenuState.cursorPos[p] = pos;
++    gBagMenuState.itemsAbove[p] = row;
++    Bag_BuildListMenuTemplate(p);
++    data[0] = ListMenuInit(&gMultiuseListMenuTemplate, pos, row);
++}
++
++static bool8 CtrGameBag_TakeList(u8 taskId)
++{
++    s16 *data = gTasks[taskId].data;
++    u8 pick = CtrGameBag_Take(CTR_GAMEBAG_LIST), p = gBagMenuState.pocket;
++
++    if (pick == 0xFF)
++        return FALSE;
++    if (pick == CTR_GAMEBAG_CANCEL)
++    {
++        PlaySE(SE_SELECT);
++        gSpecialVar_ItemId = ITEM_NONE;
++        Bag_BeginCloseWin0Animation();
++        gTasks[taskId].func = ItemMenu_StartFadeToExitCallback;
++        return TRUE;
++    }
++    if (pick & CTR_GAMEBAG_POCKET)
++    {
++        u8 want = pick & ~CTR_GAMEBAG_POCKET;
++
++        if (sBagMenuDisplay->pocketSwitchMode != 0 || want == p || want > POCKET_POKE_BALLS - 1)
++            return FALSE;
++        PlaySE(SE_BAG_POCKET);
++        SwitchPockets(taskId, want > p ? 1 : -1, FALSE);
++        if (want != p + (want > p ? 1 : -1))
++            CtrGameBag_Send(CTR_GAMEBAG_LIST, pick); // one pocket at a time
++        return TRUE;
++    }
++    if (pick >= sBagMenuDisplay->nItems[p])
++        return FALSE;
++    CtrGameBag_ListTo(taskId, pick);
++    PlaySE(SE_SELECT);
++    BagDestroyPocketScrollArrowPair();
++    bag_menu_print_cursor_(data[0], 2);
++    data[1] = pick;
++    data[2] = BagGetQuantityByPocketPosition(p + 1, pick);
++    gSpecialVar_ItemId = BagGetItemIdByPocketPosition(p + 1, pick);
++    gTasks[taskId].func = Task_ItemContextMenuByLocation;
++    return TRUE;
++}
++
++bool8 CtrGameBag_Get(u8 *location, u8 *pocket, u16 *cursor, u8 *phase, bool8 *ready, bool8 *canSwitch)
++{
++    u8 taskId;
++
++    if (sBagMenuDisplay == NULL || gMain.callback2 != CB2_BagMenuRun
++     || gBagMenuState.location > ITEMMENULOCATION_BATTLE || sCtrBagAction != CTR_BAG_NONE
++     || sCtrBagRun != CTR_BAG_NONE || gBagMenuState.pocket > POCKET_POKE_BALLS - 1)
++        return FALSE;
++    *location = gBagMenuState.location;
++    *pocket = gBagMenuState.pocket;
++    *cursor = gBagMenuState.cursorPos[*pocket] + gBagMenuState.itemsAbove[*pocket];
++    *canSwitch = sBagMenuDisplay->pocketSwitchMode == 0;
++    *ready = FALSE;
++    if ((taskId = FindTaskIdByFunc(Task_BagMenu_HandleInput)) != TASK_NONE
++     || FindTaskIdByFunc(Task_AnimateSwitchPockets) != TASK_NONE)
++    {
++        *phase = CTR_GAMEBAG_LIST;
++        *ready = taskId != TASK_NONE && !gPaletteFade.active && !FuncIsActiveTask(Task_AnimateWin0v)
++              && IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else if (FindTaskIdByFunc(Task_FieldItemContextMenuHandleInput) != TASK_NONE)
++    {
++        *phase = CTR_GAMEBAG_MENU;
++        *ready = IsActiveOverworldLinkBusy() != TRUE;
++    }
++    else
++        *phase = CTR_GAMEBAG_BUSY;
++    if (sCtrGameBagPick != 0xFF && sCtrGameBagPickPhase != *phase)
++        sCtrGameBagPick = 0xFF; // too late for it
++    return TRUE;
++}
++
++// The item's menu: how many entries, and each one's action and name.
++u8 CtrGameBag_Menu(u8 *actions, u8 max)
++{
++    u8 i;
++
++    for (i = 0; i < sContextMenuNumItems && i < max; i++)
++        actions[i] = sContextMenuItemsPtr[i];
++    return i;
++}
++
++const u8 *CtrGameBag_ActionName(u8 action)
++{
++    return action < NELEMS(sItemMenuContextActions) ? sItemMenuContextActions[action].text : gString_Dummy;
++}
++#endif
 diff --git a/src/item_use.c b/src/item_use.c
 index 954f4821d469a342865875f4e36cd1abec91409f..3d05e10620b30618d3e417a6ef44f4b6fc763ed9 100644
 --- a/src/item_use.c

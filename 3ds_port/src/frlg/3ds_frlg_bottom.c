@@ -66,6 +66,7 @@
 #include "constants/songs.h"
 #include "item.h"
 #include "constants/items.h"
+#include "constants/item_menu.h"
 #include "item_menu_icons.h"
 #include "decompress.h"
 #include "pokemon_summary_screen.h"
@@ -114,6 +115,7 @@ enum
     SCREEN_BOX,     /* the touch PC boxes (3ds_frlg_box.inc) */
     SCREEN_LEARN,   /* a move to forget (3ds_frlg_learn.inc) */
     SCREEN_RELEARN, /* the move relearner's list (3ds_frlg_relearn.inc) */
+    SCREEN_GAMEBAG, /* the game's own bag (3ds_frlg_gamebag.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -859,6 +861,10 @@ typedef struct
     s16 relearnDown;
     s32 relearnScroll;
     u32 relearnHash;
+    /* SCREEN_GAMEBAG (the list in the bag* fields) */
+    u8 gbPhase, gbLocation, gbMenuCount, gbMenuPick;
+    u8 gbMenu[5];
+    bool8 gbCanSwitch;
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -924,6 +930,11 @@ static bool8 sRelearnShown, sRelearnHold;
 static bool8 ReadRelearn(View *v);
 static void DrawRelearn(const View *v);
 static bool8 RedrawRelearn(const View *a, const View *b);
+/* The game's own bag (3ds_frlg_gamebag.inc). */
+static bool8 sGbHold;
+static bool8 ReadGameBag(View *v);
+static void DrawGameBag(const View *v);
+static bool8 RedrawGameBag(const View *a, const View *b);
 /* The item shortcuts (3ds_frlg_shortcuts.inc). */
 static void ReadShortcuts(View *v);
 static void DrawShortcuts(const View *v);
@@ -944,6 +955,7 @@ static u8 sMapRegion;
 static s16 sCurX = -1, sCurY = -1;
 /* A tap on a printed message: A for the frame after it. */
 static bool8 sPressA;
+static u16 sPressKeys; /* the game's keys, pressed for a frame by a button */
 /* SKIP: the message runs to its end on its own, A after A, until it closes
  * or asks something. */
 static bool8 sSkipping;
@@ -1424,7 +1436,7 @@ static void ReadView(View *v)
     v->cableIp = CtrCable_Address();
     if (ReadKeyboard(v))
         return;
-    if (ReadLearn(v) || ReadRelearn(v))
+    if (ReadLearn(v) || ReadRelearn(v) || ReadGameBag(v))
         return;
     /* Oak's speech, before the game is under way: only its messages. */
     if (CtrOakSpeech_Running())
@@ -2868,6 +2880,11 @@ static void Draw(const View *v)
         DrawRelearn(v);
         return;
     }
+    if (v->screen == SCREEN_GAMEBAG)
+    {
+        DrawGameBag(v);
+        return;
+    }
     if (v->screen == SCREEN_KEYBOARD)
     {
         DrawKeyboard(v);
@@ -3132,6 +3149,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_box.inc"
 #include "3ds_frlg_learn.inc"
 #include "3ds_frlg_relearn.inc"
+#include "3ds_frlg_gamebag.inc"
 #include "3ds_frlg_shortcuts.inc"
 #include "3ds_frlg_route.inc"
 
@@ -3268,7 +3286,7 @@ static void HandleTouch(View *v)
         BoxTouch(v, input);
         return;
     }
-    if (v->screen == SCREEN_LEARN || v->screen == SCREEN_RELEARN) /* ReadLearn or ReadRelearn has had it */
+    if (v->screen == SCREEN_LEARN || v->screen == SCREEN_RELEARN || v->screen == SCREEN_GAMEBAG) /* their Read has had it */
     {
         sTouching = FALSE;
         return;
@@ -3353,10 +3371,12 @@ static void HandleTouch(View *v)
 
 u16 CtrBottom_ExtraKeys(void)
 {
-    if (!sPressA)
-        return 0;
+    u16 keys = sPressKeys | (sPressA ? A_BUTTON : 0);
+
     sPressA = FALSE;
-    return A_BUTTON;
+    sPressKeys = 0;
+    sPressKeys = 0;
+    return keys;
 }
 
 unsigned char CtrBottom_TakeBattleTap(void)
@@ -3537,6 +3557,10 @@ static bool8 RedrawParts(void)
         if (!RedrawRelearn(a, b))
             return FALSE;
         break;
+    case SCREEN_GAMEBAG:
+        if (!RedrawGameBag(a, b))
+            return FALSE;
+        break;
     case SCREEN_OPTIONS:
         return FALSE;
     case SCREEN_MAP:
@@ -3686,6 +3710,7 @@ void CtrBottom_SoftReset(void)
     sBoxFromPc = FALSE;
     sLearnShown = FALSE;
     sRelearnShown = sRelearnHold = FALSE;
+    sGbShown = sGbHold = FALSE;
     sPartyPick = -1;
     sPartySwap = FALSE;
     sPartyShown = FALSE;
