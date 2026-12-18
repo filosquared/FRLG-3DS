@@ -116,6 +116,7 @@ enum
     SCREEN_LEARN,   /* a move to forget (3ds_frlg_learn.inc) */
     SCREEN_RELEARN, /* the move relearner's list (3ds_frlg_relearn.inc) */
     SCREEN_GAMEBAG, /* the game's own bag (3ds_frlg_gamebag.inc) */
+    SCREEN_GAMEPARTY, /* the game's own party menu (3ds_frlg_gameparty.inc) */
 };
 /* The battle menus' taps (battle_controller_player.c). */
 #define BATTLE_BACK 4
@@ -865,6 +866,10 @@ typedef struct
     u8 gbPhase, gbLocation, gbMenuCount, gbMenuPick;
     u8 gbMenu[5];
     bool8 gbCanSwitch;
+    /* SCREEN_GAMEPARTY (the cards in party, cardLook, cardLevel) */
+    u8 gpPhase, gpFlags, gpPick, gpMenuPick, gpDown, gpPressed, gpMenuCount;
+    const u8 *gpPrompt;
+    const u8 *gpMenu[8];
     /* SCREEN_KEYBOARD */
     const u8 *nameTitle;
     u8 name[16];
@@ -935,6 +940,11 @@ static bool8 sGbHold;
 static bool8 ReadGameBag(View *v);
 static void DrawGameBag(const View *v);
 static bool8 RedrawGameBag(const View *a, const View *b);
+/* The game's own party menu (3ds_frlg_gameparty.inc). */
+static bool8 sGpHold;
+static bool8 ReadGameParty(View *v);
+static void DrawGameParty(const View *v);
+static bool8 RedrawGameParty(const View *a, const View *b);
 /* The item shortcuts (3ds_frlg_shortcuts.inc). */
 static void ReadShortcuts(View *v);
 static void DrawShortcuts(const View *v);
@@ -1436,7 +1446,7 @@ static void ReadView(View *v)
     v->cableIp = CtrCable_Address();
     if (ReadKeyboard(v))
         return;
-    if (ReadLearn(v) || ReadRelearn(v) || ReadGameBag(v))
+    if (ReadLearn(v) || ReadRelearn(v) || ReadGameBag(v) || ReadGameParty(v))
         return;
     /* Oak's speech, before the game is under way: only its messages. */
     if (CtrOakSpeech_Running())
@@ -2885,6 +2895,11 @@ static void Draw(const View *v)
         DrawGameBag(v);
         return;
     }
+    if (v->screen == SCREEN_GAMEPARTY)
+    {
+        DrawGameParty(v);
+        return;
+    }
     if (v->screen == SCREEN_KEYBOARD)
     {
         DrawKeyboard(v);
@@ -3150,6 +3165,7 @@ static void UpdateBands(bool8 battle)
 #include "3ds_frlg_learn.inc"
 #include "3ds_frlg_relearn.inc"
 #include "3ds_frlg_gamebag.inc"
+#include "3ds_frlg_gameparty.inc"
 #include "3ds_frlg_shortcuts.inc"
 #include "3ds_frlg_route.inc"
 
@@ -3286,7 +3302,7 @@ static void HandleTouch(View *v)
         BoxTouch(v, input);
         return;
     }
-    if (v->screen == SCREEN_LEARN || v->screen == SCREEN_RELEARN || v->screen == SCREEN_GAMEBAG) /* their Read has had it */
+    if (v->screen == SCREEN_LEARN || v->screen == SCREEN_RELEARN || v->screen == SCREEN_GAMEBAG || v->screen == SCREEN_GAMEPARTY) /* their Read has had it */
     {
         sTouching = FALSE;
         return;
@@ -3561,6 +3577,10 @@ static bool8 RedrawParts(void)
         if (!RedrawGameBag(a, b))
             return FALSE;
         break;
+    case SCREEN_GAMEPARTY:
+        if (!RedrawGameParty(a, b))
+            return FALSE;
+        break;
     case SCREEN_OPTIONS:
         return FALSE;
     case SCREEN_MAP:
@@ -3711,6 +3731,7 @@ void CtrBottom_SoftReset(void)
     sLearnShown = FALSE;
     sRelearnShown = sRelearnHold = FALSE;
     sGbShown = sGbHold = FALSE;
+    sGpShown = sGpHold = FALSE;
     sPartyPick = -1;
     sPartySwap = FALSE;
     sPartyShown = FALSE;

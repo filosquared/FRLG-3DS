@@ -505,10 +505,10 @@ index 97379910fab331543138558150d88fd9e9ea6a19..7adf6b2fb62b53c6c9a73fde9ec00cab
  void InitChooseMonsForBattle(u8 chooseMonsBattleType);
 diff --git a/include/platform.h b/include/platform.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..05f1793c653b041df115670d37cec73889f61e48
+index 0000000000000000000000000000000000000000..4d8981b0039f483d97187f00b2598d79511c23a2
 --- /dev/null
 +++ b/include/platform.h
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,80 @@
 +#ifndef GUARD_PLATFORM_H
 +#define GUARD_PLATFORM_H
 +
@@ -573,6 +573,15 @@ index 0000000000000000000000000000000000000000..05f1793c653b041df115670d37cec738
 +void CtrGameBag_Send(u8 phase, u8 pick);
 +u8 CtrGameBag_Menu(u8 *actions, u8 max);
 +const u8 *CtrGameBag_ActionName(u8 action);
++enum { CTR_PMENU_LIST, CTR_PMENU_MENU, CTR_PMENU_BUSY };
++#define CTR_PMENU_CONFIRM 6 /* the list's picks past the party: CONFIRM, CANCEL */
++#define CTR_PMENU_CANCEL 7
++#define CTR_PMENU_MULTI 1     /* choosing several (a link battle, a minigame) */
++#define CTR_PMENU_SWITCHING 2 /* picking the place to swap with */
++#define CTR_PMENU_BATTLE 4
++bool8 CtrPartyMenu_Get(u8 *phase, bool8 *ready, u8 *cursor, u8 *flags, const u8 **prompt);
++void CtrPartyMenu_Send(u8 phase, u8 pick);
++u8 CtrPartyMenu_Actions(const u8 **names, u8 max);
 +void CtrMoveRelearner_OpenFromField(u8 slot);
 +void CtrSuspend_Quit(void);
 +bool8 CtrResume_Take(void);
@@ -4030,10 +4039,66 @@ index 339014da46ae8543143edc99ab72bf7496203a0d..e70ab876d3462158d7f82bd98732a077
  {
      if (gMain.callback2 == CB2_Overworld)
 diff --git a/src/party_menu.c b/src/party_menu.c
-index 7f3a881e6c56773aee03da475c9a1adc50530223..e4283341d878defb9c87aa2e4b0d57b39a629951 100644
+index 7f3a881e6c56773aee03da475c9a1adc50530223..ba1d0670954d2d37b8748262073d2d12fafa273e 100644
 --- a/src/party_menu.c
 +++ b/src/party_menu.c
-@@ -2960,6 +2960,59 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
+@@ -58,6 +58,7 @@
+ #include "trade.h"
+ #include "union_room.h"
+ #include "constants/battle.h"
++#include "platform.h"
+ #include "constants/easy_chat.h"
+ #include "constants/field_effects.h"
+ #include "constants/item_effects.h"
+@@ -278,6 +279,10 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId);
+ static u8 GetPartyMenuActionsTypeInBattle(struct Pokemon *mon);
+ static u8 GetPartySlotEntryStatus(s8 slot);
+ static void Task_HandleSelectionMenuInput(u8 taskId);
++#ifdef PLATFORM_3DS
++static u8 CtrPartyMenu_Take(u8 phase);
++static const u8 *sCtrPartyPrompt;
++#endif
+ static void CB2_ShowPokemonSummaryScreen(void);
+ static void CB2_ReturnToPartyMenuFromSummaryScreen(void);
+ static void UpdatePartyToBattleOrder(void);
+@@ -1121,6 +1126,26 @@ void Task_HandleChooseMonInput(u8 taskId)
+     if (!gPaletteFade.active && MenuHelpers_ShouldWaitForLinkRecv() != TRUE)
+     {
+         s8 *slotPtr = GetCurrentPartySlotPtr();
++#ifdef PLATFORM_3DS
++        u8 pick = CtrPartyMenu_Take(CTR_PMENU_LIST);
++
++        // the bottom screen's choice: the cursor moved there, then A
++        if (pick <= SLOT_CANCEL && (pick >= PARTY_SIZE || GetMonData(&gPlayerParty[pick], MON_DATA_SPECIES) != SPECIES_NONE)
++         && (pick != SLOT_CONFIRM || sPartyMenuInternal->chooseMultiple))
++        {
++            if (pick != *slotPtr)
++            {
++                AnimatePartySlot(*slotPtr, 0);
++                *slotPtr = pick;
++                AnimatePartySlot(pick, 1);
++            }
++            if (pick == SLOT_CANCEL)
++                HandleChooseMonCancel(taskId, slotPtr);
++            else
++                HandleChooseMonSelection(taskId, slotPtr);
++            return;
++        }
++#endif
+ 
+         switch (PartyMenuButtonHandler(slotPtr))
+         {
+@@ -2504,6 +2529,9 @@ void DisplayPartyMenuStdMessage(u32 stringId)
+                 stringId = PARTY_MSG_CHOOSE_MON_OR_CANCEL;
+         }
+         DrawStdFrameWithCustomTileAndPalette(*windowPtr, FALSE, 0x58, 15);
++#ifdef PLATFORM_3DS
++        sCtrPartyPrompt = sActionStringTable[stringId];
++#endif
+         StringExpandPlaceholders(gStringVar4, sActionStringTable[stringId]);
+         AddTextPrinterParameterized(*windowPtr, FONT_NORMAL, gStringVar4, 0, 2, 0, 0);
+         ScheduleBgCopyTilemapToVram(2);
+@@ -2960,6 +2988,59 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
      }
  }
  
@@ -4093,7 +4158,7 @@ index 7f3a881e6c56773aee03da475c9a1adc50530223..e4283341d878defb9c87aa2e4b0d57b3
  static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
  {
      u8 i, j;
-@@ -2978,6 +3031,19 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
+@@ -2978,6 +3059,19 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
              }
          }
      }
@@ -4113,7 +4178,25 @@ index 7f3a881e6c56773aee03da475c9a1adc50530223..e4283341d878defb9c87aa2e4b0d57b3
      if (GetMonData(&mons[1], MON_DATA_SPECIES) != SPECIES_NONE)
          AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_SWITCH);
      if (ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM)))
-@@ -5430,6 +5496,15 @@ void CB2_PartyMenuFromStartMenu(void)
+@@ -3065,6 +3159,17 @@ static void Task_HandleSelectionMenuInput(u8 taskId)
+     {
+         s8 input;
+         s16 *data = gTasks[taskId].data;
++#ifdef PLATFORM_3DS
++        u8 pick = CtrPartyMenu_Take(CTR_PMENU_MENU);
++
++        if (pick < sPartyMenuInternal->numActions)
++        {
++            PlaySE(SE_SELECT);
++            PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[2]);
++            sCursorOptions[sPartyMenuInternal->actions[pick]].func(taskId);
++            return;
++        }
++#endif
+ 
+         if (sPartyMenuInternal->numActions <= 3)
+             input = Menu_ProcessInputNoWrapAround_other();
+@@ -5430,6 +5535,15 @@ void CB2_PartyMenuFromStartMenu(void)
      InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_CHOOSE_MON, FALSE, PARTY_MSG_CHOOSE_MON, Task_HandleChooseMonInput, CB2_ReturnToFieldWithOpenMenu);
  }
  
@@ -4129,6 +4212,69 @@ index 7f3a881e6c56773aee03da475c9a1adc50530223..e4283341d878defb9c87aa2e4b0d57b3
  // Giving an item by selecting Give from the bag menu
  // As opposted to by selecting Give in the party menu, which is handled by CursorCB_Give
  void CB2_ChooseMonToGiveItem(void)
+@@ -6340,3 +6454,62 @@ static void Task_PartyMenuWaitForFade(u8 taskId)
+         ScriptContext_Enable();
+     }
+ }
++
++#ifdef PLATFORM_3DS
++// The game's party menu on the touch screen (3ds_frlg_gameparty.inc). While
++// it waits for a Pokémon (CTR_PMENU_LIST) the bottom screen picks one (or
++// CONFIRM, CANCEL); while "Do what with this Pokémon?" waits
++// (CTR_PMENU_MENU) one of its entries; each is taken as if chosen by hand.
++// Anything else (messages, YES/NO, a move to pick) is CTR_PMENU_BUSY.
++static u8 sCtrPartyPick = 0xFF, sCtrPartyPickPhase;
++
++void CtrPartyMenu_Send(u8 phase, u8 pick)
++{
++    sCtrPartyPick = pick;
++    sCtrPartyPickPhase = phase;
++}
++
++static u8 CtrPartyMenu_Take(u8 phase)
++{
++    u8 pick = sCtrPartyPick;
++
++    if (pick == 0xFF || sCtrPartyPickPhase != phase)
++        return 0xFF;
++    sCtrPartyPick = 0xFF;
++    return pick;
++}
++
++bool8 CtrPartyMenu_Get(u8 *phase, bool8 *ready, u8 *cursor, u8 *flags, const u8 **prompt)
++{
++    if (sPartyMenuInternal == NULL || gMain.callback2 != CB2_UpdatePartyMenu)
++        return FALSE;
++    *cursor = *GetCurrentPartySlotPtr();
++    *flags = (sPartyMenuInternal->chooseMultiple ? CTR_PMENU_MULTI : 0)
++           | (gPartyMenu.action == PARTY_ACTION_SWITCH ? CTR_PMENU_SWITCHING : 0)
++           | (gPartyMenu.menuType == PARTY_MENU_TYPE_IN_BATTLE ? CTR_PMENU_BATTLE : 0);
++    *prompt = sCtrPartyPrompt;
++    *ready = !gPaletteFade.active && MenuHelpers_ShouldWaitForLinkRecv() != TRUE;
++    if (FindTaskIdByFunc(Task_HandleChooseMonInput) != TASK_NONE)
++        *phase = CTR_PMENU_LIST;
++    else if (FindTaskIdByFunc(Task_HandleSelectionMenuInput) != TASK_NONE)
++        *phase = CTR_PMENU_MENU;
++    else
++    {
++        *phase = CTR_PMENU_BUSY;
++        *ready = FALSE;
++    }
++    if (sCtrPartyPick != 0xFF && sCtrPartyPickPhase != *phase)
++        sCtrPartyPick = 0xFF;
++    return TRUE;
++}
++
++// "Do what with this Pokémon?": how many entries, and each one's name.
++u8 CtrPartyMenu_Actions(const u8 **names, u8 max)
++{
++    u8 i;
++
++    for (i = 0; i < sPartyMenuInternal->numActions && i < max; i++)
++        names[i] = sCursorOptions[sPartyMenuInternal->actions[i]].text;
++    return i;
++}
++#endif
 diff --git a/src/platform/bios.c b/src/platform/bios.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..33a1f871ff76026f185eddea1a38c46e6fbf7c12

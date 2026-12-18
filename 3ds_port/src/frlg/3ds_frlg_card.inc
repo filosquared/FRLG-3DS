@@ -26,7 +26,7 @@
 #define GOTCHA_MIN 150
 #define GOTCHA_MAX 1200
 
-enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG, CARD_ENTRANCE, CARD_ROUTE, CARD_BOX, CARD_LEARN, CARD_RELEARN, CARD_GAMEBAG };
+enum { CARD_NONE, CARD_NAMING, CARD_GOTCHA, CARD_PARTY, CARD_BAG, CARD_ENTRANCE, CARD_ROUTE, CARD_BOX, CARD_LEARN, CARD_RELEARN, CARD_GAMEBAG, CARD_GAMEPARTY };
 
 static bool8 PartyCardFrame(void); /* 3ds_frlg_party.inc */
 static bool8 BagCardFrame(void);   /* 3ds_frlg_bag.inc */
@@ -34,6 +34,7 @@ static bool8 BoxCardFrame(void);   /* 3ds_frlg_box.inc */
 static bool8 LearnCardFrame(void); /* 3ds_frlg_learn.inc */
 static bool8 RelearnCardFrame(void); /* 3ds_frlg_relearn.inc */
 static bool8 GameBagCardFrame(void); /* 3ds_frlg_gamebag.inc */
+static bool8 GamePartyCardFrame(void); /* 3ds_frlg_gameparty.inc */
 static bool8 RouteCardFrame(void); /* 3ds_frlg_route.inc */
 static bool8 EntranceFrame(void);  /* 3ds_frlg_entrance.inc */
 
@@ -265,7 +266,7 @@ static void CardFrame(void)
     u16 species;
     u32 personality;
 
-    if (EntranceFrame() || LearnCardFrame() || RelearnCardFrame() || GameBagCardFrame())
+    if (EntranceFrame() || LearnCardFrame() || RelearnCardFrame() || GameBagCardFrame() || GamePartyCardFrame())
         return;
     if (CtrNaming_Get(&title, &text, &max) && CtrNaming_Subject(&templateNum, &species, &personality, &gender))
     {
